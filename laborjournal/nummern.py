@@ -10,6 +10,7 @@ from peakwerk import ui
 
 from . import kern, sprache, suche, syntheseweg
 from .kern import Experiment, Stoff
+from .sprache import t
 
 Qt = QtCore.Qt
 AUF, ZU = "\ue000", "\ue001"  # Anfang und Ende von Fettdruck in Berichtstexten
@@ -125,7 +126,7 @@ class NummernDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, journal: kern.Journal, projekt: kern.Projekt, strukturbild) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Stoffnummern – {projekt.name}")
+        self.setWindowTitle(t("Stoffnummern – {name}", name=projekt.name))
         experimente = syntheseweg.baum(journal, projekt.id)
         stoffe: dict[str, Stoff] = {}
         vorkommen: dict[str, list[str]] = {}
@@ -134,22 +135,22 @@ class NummernDialog(QtWidgets.QDialog):
             for s in e.rows:
                 if s.role in (kern.EDUKT, kern.PRODUKT) and (k := schluessel(s)):
                     stoffe.setdefault(k, s)
-                    vorkommen.setdefault(k, []).append(f"{e.id} {s.role}" + (f" ({e.status})" if fehl else ""))
+                    vorkommen.setdefault(k, []).append(f"{e.id} {t(s.role)}" + (f" ({t(e.status)})" if fehl else ""))
         self.folge = reihenfolge(experimente)
         # fehlgeschlagene Ansätze zählen nicht mit: was nur dort steht, bekäme sonst eine Lücke in der Arbeit
         self.gelungen = [k for k in reihenfolge([e for e in experimente if e.status != kern.STATUS[3]]) if k in stoffe]
         self.gespeichert = projekt.nummern
         self.nummern = dict(projekt.nummern)
-        self.tabelle = t = QtWidgets.QTableWidget(len(self.folge), 4)
-        t.setHorizontalHeaderLabels(["Nummer", "Struktur", "Name", "Kommt vor in"])
-        t.verticalHeader().hide()
-        t.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.AllEditTriggers)
-        t.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
-        kopf = t.horizontalHeader()
+        self.tabelle = tabelle = QtWidgets.QTableWidget(len(self.folge), 4)
+        tabelle.setHorizontalHeaderLabels([t("Nummer"), t("Struktur"), t("Name"), t("Kommt vor in")])
+        tabelle.verticalHeader().hide()
+        tabelle.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.AllEditTriggers)
+        tabelle.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        kopf = tabelle.horizontalHeader()
         kopf.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Fixed)
         kopf.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
         for spalte, breite in ((0, 90), (1, 170), (3, 230)):
-            t.setColumnWidth(spalte, breite)
+            tabelle.setColumnWidth(spalte, breite)
         for r, k in enumerate(self.folge):
             s = stoffe[k]
             for c, text in ((0, projekt.nummern.get(k, "")), (1, ""), (2, sprache.label(s)), (3, "\n".join(vorkommen[k]))):
@@ -157,24 +158,24 @@ class NummernDialog(QtWidgets.QDialog):
                 if c:
                     item.setFlags(Qt.ItemFlag.ItemIsEnabled)
                     item.setToolTip(text)
-                t.setItem(r, c, item)
+                tabelle.setItem(r, c, item)
             if s.smiles:
-                t.setCellWidget(r, 1, QtWidgets.QLabel(pixmap=strukturbild(s.smiles, 160, 80), alignment=Qt.AlignmentFlag.AlignCenter))
-            t.setRowHeight(r, max(86 if s.smiles else 36, 20 * len(vorkommen[k]) + 8))
-        t.cellClicked.connect(self._klick)
+                tabelle.setCellWidget(r, 1, QtWidgets.QLabel(pixmap=strukturbild(s.smiles, 160, 80), alignment=Qt.AlignmentFlag.AlignCenter))
+            tabelle.setRowHeight(r, max(86 if s.smiles else 36, 20 * len(vorkommen[k]) + 8))
+        tabelle.cellClicked.connect(self._klick)
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(ui.muted("Die Nummern gelten für das ganze Projekt mit allen Unterprojekten und stehen in Schemata und "
-                               "Berichten. Frei eintragbar (3a, S1, rac-4); ein leeres Feld heißt: keine Nummer."))
-        lay.addWidget(t, 1)
+        lay.addWidget(ui.muted(t("Die Nummern gelten für das ganze Projekt mit allen Unterprojekten und stehen in Schemata und "
+                                 "Berichten. Frei eintragbar (3a, S1, rac-4); ein leeres Feld heißt: keine Nummer.")))
+        lay.addWidget(tabelle, 1)
         if not self.folge:
-            lay.addWidget(ui.muted("Noch keine Edukte oder Produkte in diesem Projekt."))
+            lay.addWidget(ui.muted(t("Noch keine Edukte oder Produkte in diesem Projekt.")))
         lay.addWidget(self.fehler)
         unten = QtWidgets.QHBoxLayout()
-        unten.addWidget(ui.button("Automatisch nummerieren", self._automatisch))
+        unten.addWidget(ui.button(t("Automatisch nummerieren"), self._automatisch))
         unten.addStretch(1)
-        unten.addWidget(ui.button("Speichern", self.accept, primary=True))
-        unten.addWidget(ui.button("Abbrechen", self.reject))
+        unten.addWidget(ui.button(t("Speichern"), self.accept, primary=True))
+        unten.addWidget(ui.button(t("Abbrechen"), self.reject))
         lay.addLayout(unten)
         for k in self.findChildren(QtWidgets.QPushButton):
             k.setAutoDefault(False)  # Eingabetaste in einer Zelle soll nichts auslösen
@@ -210,7 +211,7 @@ class NummernDialog(QtWidgets.QDialog):
             self.tabelle.item(r, 0).setBackground(QtGui.QColor("#f6c7c2") if k in doppelt else QtGui.QBrush())
         if doppelt:
             namen = ", ".join(sorted({eingaben[k] for k in doppelt}, key=str.casefold))
-            self.fehler.setText(f"Nicht gespeichert. Diese Nummern sind an verschiedene Stoffe vergeben: {namen} (rot markiert).")
+            self.fehler.setText(t("Nicht gespeichert. Diese Nummern sind an verschiedene Stoffe vergeben: {namen} (rot markiert).", namen=namen))
             self.fehler.show()
             return
         # Nummern von Stoffen, die gerade nirgends stehen (z. B. Reaktion im Papierkorb), bleiben, solange sie nicht stören

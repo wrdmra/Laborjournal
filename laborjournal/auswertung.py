@@ -10,7 +10,9 @@ from pathlib import Path
 
 from peakwerk.fileio import write_text
 
+from . import sprache
 from .kern import NMR_AUSWERTUNG
+from .sprache import t
 
 SCHLUESSEL = "experimentalzeile"
 
@@ -18,7 +20,7 @@ SCHLUESSEL = "experimentalzeile"
 def _lies(datei: Path) -> dict:
     d = json.loads(datei.read_text(encoding="utf-8"))
     if not isinstance(d, dict):
-        raise ValueError(f"{datei.name} ist keine Auswertung.")
+        raise ValueError(t("{name} ist keine Auswertung.", name=datei.name))
     return d
 
 
@@ -76,7 +78,7 @@ def nmr_eintraege(dateien: list[Path], hinweise: list[str]) -> list[tuple[Path, 
                     continue  # Messung wurde entfernt
                 out.append((experiment / rel, rel.parts[1], x))
         except Exception as err:  # noqa: BLE001 – eine kaputte Datei darf den Bericht nicht verhindern
-            hinweise.append(f"Eine NMR-Zeile fehlt, bitte das Spektrum einmal öffnen ({err}).")
+            hinweise.append(t("Eine NMR-Zeile fehlt, bitte das Spektrum einmal öffnen ({fehler}).", fehler=err))
     return out
 
 
@@ -105,7 +107,7 @@ def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
             if zeile := _nmr_zeile(pfad, eintrag):
                 nmr.append(zeile)
         except Exception as err:  # noqa: BLE001
-            hinweise.append(f"Eine NMR-Zeile fehlt, bitte das Spektrum einmal öffnen ({err}).")
+            hinweise.append(t("Eine NMR-Zeile fehlt, bitte das Spektrum einmal öffnen ({fehler}).", fehler=err))
     for p in dateien:
         datei = ablage / f"{p.name}.aprog"
         if not datei.exists():
@@ -113,14 +115,14 @@ def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
         try:
             d = _lies(datei)
         except (OSError, ValueError) as err:
-            hinweise.append(f"„{p.name}“: Auswertung nicht lesbar ({err}).")
+            hinweise.append(t("„{name}“: Auswertung nicht lesbar ({fehler}).", name=p.name, fehler=err))
             continue
         if d.get("nmr"):
             continue
         if SCHLUESSEL in d:
             andere += d[SCHLUESSEL]
         else:
-            hinweise.append(f"„{p.name}“: Für die Zeile im Bericht das Spektrum einmal öffnen und mit „Zurück“ schließen.")
+            hinweise.append(t("„{name}“: Für die Zeile im Bericht das Spektrum einmal öffnen und mit „Zurück“ schließen.", name=p.name))
     reihenfolge = lambda z: 0 if z.startswith("¹H") else 1 if z.startswith("¹³C") else 2  # noqa: E731
     return sorted(nmr, key=reihenfolge) + andere
 
@@ -129,7 +131,7 @@ def spektrenbilder(dateien: list[Path], analysen: dict[str, str], ordner: Path, 
                    nicht: set[str]) -> list[tuple[Path, str]]:
     """Jedes Spektrum mit seiner gespeicherten Auswertung als PNG (nur das Diagramm). ``nicht``: Endungen ohne Spektrum."""
     from PySide6 import QtCore, QtWidgets
-    from peakwerk import abbildung
+    from peakwerk import abbildung, i18n
 
     from .messung import Messung, ist_nmr
 
@@ -137,37 +139,45 @@ def spektrenbilder(dateien: list[Path], analysen: dict[str, str], ordner: Path, 
     andere = [p for p in dateien if p not in nmr and p.suffix.lower() not in nicht]
     if not (nmr or andere):
         return []
-    m, out = Messung(), []
-    m.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen)  # Plots brauchen eine Größe, aber kein Fenster
-    m.resize(1400, 900)
-    m.show()
+    # Achsen in der Sprache des Berichts; Peakwerks Fenster stellte beim Aufbau sonst seine eigene ein
+    vorher, stelle, out = i18n.LANG, i18n.set_language, []
+    stelle("de" if sprache.deutsch() else "en")
+    i18n.set_language = lambda _: None
+    try:
+        m = Messung()
+        m.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen)  # Plots brauchen eine Größe, aber kein Fenster
+        m.resize(1400, 900)
+        m.show()
 
-    stil = abbildung.Stil(breite=165, hoehe=80, dpi=300)  # shortcut: eng liegende Peakzahlen blendet Peakwerk aus, vollständig stehen sie in der Textzeile
+        stil = abbildung.Stil(breite=165, hoehe=80, dpi=300)  # shortcut: eng liegende Peakzahlen blendet Peakwerk aus, vollständig stehen sie in der Textzeile
 
-    def male(plot, titel: str) -> None:
-        # schon in Bildgröße anzeigen: die Beschriftung verteilt sich nach der angezeigten Breite und überlappte sonst
-        plot.setFixedSize(*(round(mm * stil.einheit / 25.4) for mm in (stil.breite, stil.hoehe)))
-        for _ in range(2):  # erst die neue Größe, dann die Beschriftung dazu
-            QtWidgets.QApplication.processEvents()
-        item = plot.ci if hasattr(plot, "ci") else plot.getPlotItem()
-        ziel = ordner / f"spektrum-{len(list(ordner.glob('spektrum-*.png'))) + 1}.png"
-        ziel.write_bytes(abbildung.rendern([item], stil, "png"))
-        out.append((ziel, titel))
+        def male(plot, titel: str) -> None:
+            # schon in Bildgröße anzeigen: die Beschriftung verteilt sich nach der angezeigten Breite und überlappte sonst
+            plot.setFixedSize(*(round(mm * stil.einheit / 25.4) for mm in (stil.breite, stil.hoehe)))
+            for _ in range(2):  # erst die neue Größe, dann die Beschriftung dazu
+                QtWidgets.QApplication.processEvents()
+            item = plot.ci if hasattr(plot, "ci") else plot.getPlotItem()
+            ziel = ordner / f"spektrum-{len(list(ordner.glob('spektrum-*.png'))) + 1}.png"
+            ziel.write_bytes(abbildung.rendern([item], stil, "png"))
+            out.append((ziel, titel))
 
-    for p in nmr[:1] + andere:  # die NMR-Spektren einer Reaktion öffnen sich gemeinsam
-        try:
-            if not m.oeffne(p, analysen):
-                continue
-            m.uhr.stop()  # nur ansehen, nichts speichern
-            if p in nmr:
-                v = m.inhalt.views[0]
-                for i in sorted(range(v.list.count()), key=lambda i: not v.list.item(i).text().startswith("1H")):  # 1H zuerst
-                    v.list.setCurrentRow(i, QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect)
-                    male(v.panel2d.center if v.center.currentIndex() == 1 else v.plot, v.list.item(i).text())
-            else:
-                male(m.inhalt.tabs.currentWidget().plot, analysen.get(p.name) or p.name)
-        except Exception as err:  # noqa: BLE001 – z. B. eine Datei ohne Spektrum
-            hinweise.append(f"„{p.name}“: kein Bild möglich ({err}).")
-    m.schliesse()
-    m.deleteLater()
+        for p in nmr[:1] + andere:  # die NMR-Spektren einer Reaktion öffnen sich gemeinsam
+            try:
+                if not m.oeffne(p, analysen):
+                    continue
+                m.uhr.stop()  # nur ansehen, nichts speichern
+                if p in nmr:
+                    v = m.inhalt.views[0]
+                    for i in sorted(range(v.list.count()), key=lambda i: not v.list.item(i).text().startswith("1H")):  # 1H zuerst
+                        v.list.setCurrentRow(i, QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect)
+                        male(v.panel2d.center if v.center.currentIndex() == 1 else v.plot, v.list.item(i).text())
+                else:
+                    male(m.inhalt.tabs.currentWidget().plot, analysen.get(p.name) or p.name)
+            except Exception as err:  # noqa: BLE001 – z. B. eine Datei ohne Spektrum
+                hinweise.append(t("„{name}“: kein Bild möglich ({fehler}).", name=p.name, fehler=err))
+        m.schliesse()
+        m.deleteLater()
+    finally:
+        i18n.set_language = stelle
+        stelle(vorher)
     return out

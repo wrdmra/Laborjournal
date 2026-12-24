@@ -754,6 +754,16 @@ def test_nmr_mit_produkt_und_nur_noetigen_reitern(w):
     assert v[1].path.name == "aceton.jdx" and not hasattr(v[1], "stand") and hasattr(v[2], "stand")
 
 
+def test_nmr_mit_metallkomplex(w):
+    w.neue_reaktion()
+    w.tabelle.setze_ein(Stoff(name="Komplex", smiles="Cc1ccc(cc1)[Pt](Cl)(Cl)C"), kern.PRODUKT)
+    w.haenge_an([DATEN / "ibuprofen_1h"])
+    w.oeffne_datei(w.journal.dateien(w.e)[0])
+    v = w.messung.inhalt.views[0]
+    texte = " ".join(x.text() for x in v.findChildren(QtWidgets.QLabel))
+    assert v.smiles.text().count("Pt") == 1 and "C8H10Cl2Pt" in texte and "nicht unterstützt" not in texte
+
+
 def test_doppelklick_trifft_nichts_auf_der_neuen_seite(w):
     from PySide6 import QtTest
 

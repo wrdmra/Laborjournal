@@ -1,4 +1,4 @@
-"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Protokoll, DC, Durchführung, Analytik mit Fotos, Sicherheit."""
+"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Protokoll, DC, Durchführung, Analytik mit Fotos."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
-from . import gefahren, kern
+from . import kern
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
 EMU_JE_PIXEL = 9525
@@ -81,7 +81,6 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
         b += [("kopf", "Analytik"),
               ("tabelle", [["Messung", "Datei"], *([e.analysen.get(p.name, ""), p.name] for p in dateien)], (50, 50))]
         b += [("bild", p, e.analysen.get(p.name) or p.stem) for p in dateien if p.suffix.lower() in BILDER]
-    b += _sicherheit(e, name)
     if e.literatur:
         b += [("kopf", "Literatur"),
               ("text", "\n".join(f"[{i}] " + " – ".join(x for x in (z.text, z.link) if x)
@@ -91,27 +90,6 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
 
 def merkmale(r: kern.Stoff) -> str:
     return ", ".join(x for x in (r.aussehen, f"Smp. {r.schmelzpunkt}" if r.schmelzpunkt else "", r.herkunft) if x)
-
-
-def _sicherheit(e: kern.Experiment, name) -> list[tuple]:
-    stoffe = [r for r in e.rows if r.h or r.p or r.signal]
-    if not stoffe and not e.sicherheit:
-        return []
-    b: list[tuple] = [("kopf", "Sicherheit")]
-    if stoffe:
-        ohne = [name(r) for r in e.rows if r not in stoffe]
-        saetze = sorted({h for r in stoffe for h in r.h.split()})
-        b += [("tabelle", [["Stoff", "Signalwort", "Piktogramme", "H-Sätze", "P-Sätze"],
-                           *([name(r), r.signal, ", ".join(gefahren.PIKTOGRAMME.get(g, g) for g in r.piktogramme.split()),
-                              r.h.replace(" ", ", "), r.p.replace(" ", ", ")] for r in stoffe)], (28, 11, 17, 18, 26)),
-              ("text", " ".join(f"{h}: {gefahren.wortlaut(h)}" for h in saetze if gefahren.wortlaut(h))),
-              ("text", "Quelle: " + "; ".join(sorted({r.gefahr_quelle for r in stoffe if r.gefahr_quelle}))
-               + ". Maßgeblich ist das Sicherheitsdatenblatt des Herstellers.")]
-        if ohne:
-            b.append(("text", "Ohne Angaben (nicht gleichbedeutend mit ungefährlich): " + "; ".join(ohne)))
-    if e.sicherheit:
-        b.append(("text", f"Schutzmaßnahmen und Entsorgung: {e.sicherheit}"))
-    return b
 
 
 def _schema_png(e: kern.Experiment, ziel: Path) -> tuple[int, int] | None:

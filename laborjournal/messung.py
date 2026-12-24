@@ -5,14 +5,36 @@ Die Spektrenansichten sind Bausteine aus dem Peakwerk-Quelltext; ein installiert
 from __future__ import annotations
 
 import json
-import os
+import shutil
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from peakwerk import session, ui
-from peakwerk.app import MainWindow
+from peakwerk import ordner, session, ui
+from peakwerk.app import MainWindow, NmrView, sniffed
+from peakwerk.nmr import core
+
+from .kern import NMR_AUSWERTUNG
 
 BILDER = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
+
+
+# Im Laborjournal überflüssig: Dateien öffnet die Reaktion, verglichen wird im großen Programm, andere Reiter gibt es nicht
+ABSCHNITTE = {"Vergleich & Bibliothek", "Referenzvergleich", "Überlagerung", "Mit anderer Struktur vergleichen"}
+KNOEPFE = {
+    "Datei …", "Öffnen …", "IR-Spektrum öffnen …", "Aus Zwischenablage einfügen (Strg+V)", "Massenspektrum öffnen …",
+    "UV/Vis-Spektrum öffnen …", "Chromatogramm öffnen …", "TGA/DSC-Messung öffnen …", "Diffraktogramm öffnen …",
+    "Emissionsspektrum öffnen …", "Voltammogramm öffnen …", "Abklingkurve öffnen …", "EPR-Spektrum öffnen …",
+    "Raman-Spektrum öffnen …", "CD-Spektrum öffnen …", "Struktur öffnen …", "DLS-Messung öffnen …",
+    "Referenz abziehen (Differenz)", "Referenz laden …", "MassBank aus Molekül-Reiter", "Referenz entfernen",
+    "Zur Kalibriergeraden hinzufügen", "λabs und A(λex) aus UV/Vis-Reiter", "Aus Fluoreszenz übernehmen",
+    "Als PXRD-Referenz verwenden"}
+
+
+def ist_nmr(p: Path) -> bool:
+    if p.is_file():
+        return core.is_nmr_jcamp(p) or sniffed(p) is NmrView
+    # Ordner, in dem auch andere Messungen stecken, zeigt weiterhin die Fundliste
+    return (p / "acqus").is_file() or sniffed(p) is NmrView or bool(core.experiments(p)) and ordner.only_nmr(ordner.scan(p))
 
 
 class Auswertung(MainWindow):
@@ -28,8 +50,32 @@ class Auswertung(MainWindow):
         super()._connect_views()
         for v in self.views:  # die Ansichten suchen hierüber ihr Programmfenster; eingebettet wäre das das Journal
             v.window = lambda: self
+            self._verschlanke(v)
+
+    @staticmethod
+    def _verschlanke(v: QtWidgets.QWidget) -> None:
+        for abschnitt in v.findChildren(ui.Section):
+            abschnitt.setHidden(abschnitt.head.text().replace("&&", "&") in ABSCHNITTE)
+        for knopf in v.findChildren(QtWidgets.QAbstractButton):
+            if knopf.text() in KNOEPFE:
+                knopf.hide()
+        if hasattr(v, "diff_k"):  # IR: Faktor der abgezogenen Referenz samt Beschriftung
+            v.diff_k.hide()
+            v.diff_k.parentWidget().layout().labelForField(v.diff_k).hide()
+        for kurz in v.findChildren(QtGui.QShortcut):
+            if kurz.key().toString() == "Ctrl+V":  # ersetzte die geöffnete Messung durch die Zwischenablage
+                kurz.setEnabled(False)
+
+    def _inspector_buttons(self) -> None:
+        """Die rechte Leiste schaltet der Knopf über der Messung."""
+
+    def zeige_rechts(self, an: bool) -> None:
+        self.right_action.setChecked(an)
+        self._show_right(an)
 
     def eventFilter(self, obj, e) -> bool:
+        if e.type() in (QtCore.QEvent.Type.DragEnter, QtCore.QEvent.Type.DragMove, QtCore.QEvent.Type.Drop):
+            return False  # Messungen kommen über die Reaktion dazu, sonst lägen sie außerhalb des Journals
         return self.isVisible() and super().eventFilter(obj, e)  # gilt programmweit, soll auf anderen Seiten ruhen
 
 
@@ -43,11 +89,14 @@ class Messung(QtWidgets.QWidget):
         self.titel = QtWidgets.QLabel(objectName="paneTitle")
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         self.bild = ui.button("Bild speichern …", lambda: self.inhalt.export_image())
+        self.rechts = ui.button("Seitenleiste", lambda: self.inhalt.zeige_rechts(not self.inhalt.right_action.isChecked()),
+                                "Rechte Leiste ein- oder ausblenden: Verarbeitung, Text für den Experimentalteil, Einstellungen")
         leiste = QtWidgets.QHBoxLayout()
         leiste.setContentsMargins(12, 8, 12, 8)
         leiste.setSpacing(12)
         leiste.addWidget(ui.button("← Zurück zur Reaktion", self.zurueck.emit, primary=True))
         leiste.addWidget(self.titel, 1)
+        leiste.addWidget(self.rechts)
         leiste.addWidget(self.bild)
         self.lay = QtWidgets.QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
@@ -57,12 +106,14 @@ class Messung(QtWidgets.QWidget):
         self.uhr = QtCore.QTimer(self, interval=5000)
         self.uhr.timeout.connect(self.speichere)
 
-    def oeffne(self, pfad: Path, titel: str) -> bool:
-        """``False``, wenn die Zuordnung einer Tabelle abgebrochen wurde."""
+    def oeffne(self, pfad: Path, bezeichnungen: dict[str, str]) -> bool:
+        """``False``, wenn die Zuordnung einer Tabelle abgebrochen wurde. NMR-Messungen der Reaktion öffnen sich gemeinsam."""
         self.schliesse()
-        self.titel.setText(titel)
+        self.bezeichnungen = bezeichnungen
+        self.titel.setText(" – ".join(x for x in (bezeichnungen.get(pfad.name), pfad.name) if x))
         endung = pfad.suffix.lower()
-        self.bild.setVisible(endung not in BILDER | {".pdf"})
+        for knopf in (self.bild, self.rechts):
+            knopf.setVisible(endung not in BILDER | {".pdf"})
         if endung == ".pdf":
             self._setze(self._pdf(pfad))
         elif endung in BILDER:
@@ -96,38 +147,94 @@ class Messung(QtWidgets.QWidget):
 
     def _spektrum(self, pfad: Path) -> bool:
         experiment = pfad.parents[1]  # …/LJ-001/Daten/<Messung>
-        datei = experiment / "Auswertung" / f"{pfad.name}.aprog"
+        ablage = experiment / "Auswertung"
+        nmr = [p for p in sorted(pfad.parent.iterdir()) if ist_nmr(p)] if ist_nmr(pfad) else []
+        datei = ablage / (NMR_AUSWERTUNG if nmr else f"{pfad.name}.aprog")
         w = Auswertung()
         self._setze(w)
+        geladen = False
+        if nmr and not datei.exists():
+            self._fasse_zusammen([ablage / f"{p.name}.aprog" for p in nmr], datei)
         if datei.exists():
             try:
                 fehler = self._lade(w, datei, experiment)
             except Exception as e:  # noqa: BLE001 – beschädigte Auswertung darf die Messung nicht verdecken
                 fehler = [str(e)]
+            geladen = not fehler or bool(w.views[0].sets)
             if fehler:
-                os.replace(datei, datei.with_suffix(".alt"))
-                self._melde("Die gespeicherte Auswertung ließ sich nicht ganz laden, die Messung ist neu geöffnet: "
-                            + "; ".join(fehler))
+                shutil.copy2(datei, datei.with_suffix(".alt"))
+                self._melde("Die gespeicherte Auswertung ließ sich nicht ganz laden"
+                            + ("" if geladen else ", die Messung ist neu geöffnet") + ": " + "; ".join(fehler))
+            if not geladen:
+                datei.unlink()
                 w.deleteLater()
                 w = Auswertung()
                 self._setze(w)
-        if not datei.exists() and w.open_path(pfad) is False:
+        if nmr:
+            self._zeige_nmr(w, nmr, pfad)
+        elif not geladen and w.open_path(pfad) is False:
             self.schliesse()
             return False
+        w.zeige_rechts(not nmr)
         self.datei = w.session_path = datei
         w.statusBar().clearMessage()  # Hinweis auf Knöpfe, die es hier nicht gibt
         w._saved = w._state()  # erst eine Änderung wird gespeichert
         self.uhr.start()
         return True
 
+    def _zeige_nmr(self, w: Auswertung, nmr: list[Path], gewaehlt: Path) -> None:
+        """Alle NMR-Messungen der Reaktion in die Liste links, die angeklickte ist ausgewählt."""
+        v = w._show(NmrView)
+        gehoert = lambda ds, p: ds.spec.path.resolve().is_relative_to(p)  # noqa: E731
+        for p in nmr:
+            if not any(gehoert(ds, p) for ds in v.sets):
+                v.open_path(p)
+        auswahl = None
+        for i, ds in enumerate(v.sets):
+            p = next((p for p in nmr if gehoert(ds, p)), None)
+            if p is None or getattr(ds.spec, "derived", False):  # Differenz behält ihren Namen
+                continue
+            teile = [getattr(ds.spec, "nucleus", None) or ds.spec.kind, self.bezeichnungen.get(p.name) or p.name]
+            if ds.spec.path.resolve() != p:  # Probenordner mit mehreren Experimenten
+                teile.append(ds.spec.path.name)
+            v.list.item(i).setText("  ".join(teile))
+            v.list.item(i).setToolTip(str(ds.spec.path))
+            if auswahl is None and p == gewaehlt:
+                auswahl = i
+        if auswahl is not None:
+            v.list.setCurrentRow(auswahl, QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        titel = lambda i: i >= 0 and self.titel.setText(v.list.item(i).text())  # noqa: E731
+        v.list.currentRowChanged.connect(titel)
+        titel(v.list.currentRow())
+
+    @staticmethod
+    def _fasse_zusammen(einzeln: list[Path], ziel: Path) -> None:
+        """Bis 0.4 hatte jedes NMR-Spektrum seine eigene Auswertung; die alten Dateien bleiben liegen."""
+        alle = []
+        for f in einzeln:
+            try:
+                alle.append(json.loads(f.read_text(encoding="utf-8")))
+            except (OSError, ValueError):  # fehlt oder beschädigt
+                continue
+        if alle:
+            alle[0].update(nmr=[x for d in alle for x in d["nmr"]], nmr_diff=[])
+            ziel.write_text(json.dumps(alle[0], ensure_ascii=False), encoding="utf-8")
+
     @staticmethod
     def _lade(w: Auswertung, datei: Path, experiment: Path) -> list[str]:
-        """Auswertung laden. Ist das Journal umgezogen (Backup, anderer Rechner), zeigen ihre Pfade sonst ins Leere."""
+        """Auswertung laden. Ist das Journal umgezogen (Backup, anderer Rechner), zeigen ihre Pfade sonst ins Leere;
+        inzwischen entfernte NMR-Messungen fallen weg."""
         text = datei.read_text(encoding="utf-8")
         alt = str(Path(json.loads(text)["base"]).parent)
         kern = lambda p: json.dumps(p, ensure_ascii=False)[1:-1]  # noqa: E731 – Schreibweise wie in der Datei
-        if alt != str(experiment):
-            datei.write_text(text.replace(kern(alt), kern(str(experiment))), encoding="utf-8")
+        d = json.loads(text.replace(kern(alt), kern(str(experiment))))
+        da = [i for i, x in enumerate(d["nmr"]) if Path(x["path"]).exists()]
+        d["nmr"] = [d["nmr"][i] for i in da]
+        d["nmr_diff"] = [{**x, "a": da.index(x["a"]), "b": da.index(x["b"])} for x in d.get("nmr_diff") or []
+                         if x["a"] in da and x["b"] in da]
+        neu = json.dumps(d, ensure_ascii=False, indent=1)
+        if neu != text:
+            datei.write_text(neu, encoding="utf-8")
         return session.load(w, datei)
 
     def _melde(self, text: str) -> None:
@@ -153,6 +260,7 @@ class Messung(QtWidgets.QWidget):
         self._melde("")
         self.datei = None
         if self.inhalt is not None:
+            QtWidgets.QApplication.instance().removeEventFilter(self.inhalt)  # sieht sonst bis zum Löschen jedes Ereignis
             self.inhalt.hide()
             self.inhalt.setParent(None)
             self.inhalt.deleteLater()

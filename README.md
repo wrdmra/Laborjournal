@@ -25,7 +25,8 @@ einem Release starten. Weitere Programme sind nicht nötig.
 6. **Protokoll:** Schritt und Temperatur eintragen, **Timer starten**, später **Stopp**. Zeiten lassen sich nachträglich
    ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem Programm weiter.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
-   Laborjournal. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
+   Laborjournal. Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
+   und Text für den Experimentalteil blendet **Seitenleiste** ein. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
 8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und
    entweder nur die Reaktion oder alles mit Einwaagen und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
    bleiben beim alten Ansatz; übernommene Protokollschritte beginnen mit **Starten**.

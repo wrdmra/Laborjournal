@@ -130,7 +130,7 @@ def test_spektrum_im_programm_mit_auswertung(w, tmp_path):
     assert len(nmr.sets) == 1 and nmr.window() is w.messung.inhalt
     nmr.sets[0].integrals.append([7.0, 7.4])
     w._zur_reaktion()
-    assert (ablage / "ibuprofen_1h.aprog").exists()
+    assert (ablage / kern.NMR_AUSWERTUNG).exists()
 
     # Backup an anderer Stelle: Integral noch da, Rohdaten aus dem neuen Ordner
     kern.stelle_her(kern.sichere(w.journal.ordner, tmp_path), tmp_path / "umgezogen")
@@ -142,9 +142,58 @@ def test_spektrum_im_programm_mit_auswertung(w, tmp_path):
     assert w.messung.fehler.isHidden()
     w._zur_reaktion()
 
-    (tmp_path / "umgezogen/Experimente/LJ-001/Auswertung/ibuprofen_1h.aprog").write_text("{kaputt", encoding="utf-8")
+    (tmp_path / "umgezogen/Experimente/LJ-001/Auswertung" / kern.NMR_AUSWERTUNG).write_text("{kaputt", encoding="utf-8")
     w.analytik.tabelle.cellWidget(1, 0).click()
     assert len(w.messung.inhalt.views[0].sets) == 1 and not w.messung.fehler.isHidden()
+
+
+def test_nmr_spektren_einer_reaktion_gemeinsam(w):
+    w.neue_reaktion()
+    w.haenge_an([DATEN / "ibuprofen_1h", DATEN / "ir/aceton.jdx", DATEN / "ibuprofen_13c", DATEN / "ibuprofen_cosy"])
+    w.e.analysen["ibuprofen_1h"] = "Rohprodukt"
+    dateien = {p.name: p for p in w.journal.dateien(w.e)}
+    ablage = w.journal.daten(w.e).parent / "Auswertung"
+
+    def nmr(name):
+        w.oeffne_datei(dateien[name])
+        return w.messung.inhalt.views[0]
+
+    v = nmr("ibuprofen_1h")
+    namen = [v.list.item(i).text() for i in range(v.list.count())]
+    assert namen[0] == "13C  ibuprofen_13c" and namen[1] == "1H  Rohprodukt" and len(namen) == 3
+    assert w.messung.titel.text() == "1H  Rohprodukt" and v.right.isHidden()
+    assert [i.text() for i in v.list.selectedItems()] == ["1H  Rohprodukt"]
+    w.messung.rechts.click()
+    assert not v.right.isHidden()
+    v.ds.integrals.append([7.0, 7.4])
+    w._zur_reaktion()
+
+    v = nmr("ibuprofen_13c")  # andere Messung, dieselbe Auswertung
+    assert v.ds.spec.nucleus == "13C" and [list(x) for x in v.sets[1].integrals] == [[7.0, 7.4]]
+    w._zur_reaktion()
+
+    # Auswertung je Spektrum aus 0.4 wird übernommen
+    (ablage / kern.NMR_AUSWERTUNG).rename(ablage / "ibuprofen_1h.aprog")
+    v = nmr("ibuprofen_1h")
+    assert len(v.sets) == 3 and sum(len(getattr(d, "integrals", [])) for d in v.sets) == 1
+    w._zur_reaktion()
+
+    w.journal.entferne_datei(w.e, dateien["ibuprofen_13c"])
+    v = nmr("ibuprofen_1h")
+    assert len(v.sets) == 2 and len(v.ds.integrals) == 1 and w.messung.fehler.isHidden()
+
+
+def test_schlanke_ansichten(app):
+    """Alles Ausgeblendete gibt es in Peakwerk noch unter diesem Namen, das Übrige bleibt sichtbar."""
+    from laborjournal import messung
+
+    a = messung.Auswertung()
+    knoepfe = [b for v in a.views for b in v.findChildren(QtWidgets.QAbstractButton)]
+    abschnitte = [s for v in a.views for s in v.findChildren(messung.ui.Section)]
+    assert messung.KNOEPFE <= {b.text() for b in knoepfe}
+    assert messung.ABSCHNITTE <= {s.head.text().replace("&&", "&") for s in abschnitte}
+    assert all(b.isHidden() == (b.text() in messung.KNOEPFE) for b in knoepfe if b.text() in messung.KNOEPFE | {"Analysieren"})
+    assert a.views[1].diff_k.isHidden()
 
 
 def test_verwendete_stoffe_werden_vorgeschlagen(w, monkeypatch):

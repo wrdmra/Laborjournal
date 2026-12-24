@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -649,6 +650,10 @@ class Protokoll(QtWidgets.QWidget):
         self.temperatur.clear()
         self._fertig()
 
+    def _beginne(self, s: Schritt) -> None:
+        s.start = kern.jetzt()
+        self._fertig()
+
     def _stopp(self, s: Schritt) -> None:
         s.ende = kern.jetzt()
         self._fertig()
@@ -675,8 +680,18 @@ class Protokoll(QtWidgets.QWidget):
                 if c == 4 or c == 3 and not s.ende:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 t.setItem(i, c, item)
-            t.setCellWidget(i, 5, ui.button("Entfernen", lambda s=s: self._entferne(s)) if s.ende
-                            else ui.button("Stopp", lambda s=s: self._stopp(s), primary=True))
+            if s.start and not s.ende:
+                knopf = ui.button("Stopp", lambda s=s: self._stopp(s), primary=True)
+            else:
+                knopf = ui.button("Entfernen", lambda s=s: self._entferne(s))
+            if not s.start:
+                feld = QtWidgets.QWidget()
+                lay = zeile(ui.button("Starten", lambda s=s: self._beginne(s), primary=True), knopf)
+                lay.setContentsMargins(0, 0, 0, 0)
+                feld.setLayout(lay)
+                knopf = feld
+                t.setColumnWidth(5, 210)
+            t.setCellWidget(i, 5, knopf)
             t.setRowHeight(i, 40)
         t.blockSignals(False)
         t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(self.schritte) + 4)
@@ -685,7 +700,7 @@ class Protokoll(QtWidgets.QWidget):
     def _tick(self) -> None:
         self.tabelle.blockSignals(True)
         for i, s in enumerate(self.schritte):
-            if not s.ende and (item := self.tabelle.item(i, 4)):
+            if s.start and not s.ende and (item := self.tabelle.item(i, 4)):
                 item.setText(s.dauer())
         self.tabelle.blockSignals(False)
 
@@ -853,6 +868,52 @@ class Projektbaum(QtWidgets.QTreeWidget):
             QtCore.QTimer.singleShot(0, self, lambda: self.verschoben.emit(art, kennung, ordner))
 
 
+class DuplizierDialog(QtWidgets.QDialog):
+    """Fragt nach Zielordner (``projekt``) und Umfang (``alles``)."""
+
+    def __init__(self, parent, e: Experiment, journal: Journal) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Reaktion duplizieren")
+        self.resize(460, 520)
+        self.baum = QtWidgets.QTreeWidget()
+        self.baum.setHeaderHidden(True)
+        symbol = self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_DirIcon)
+        knoten = {"": QtWidgets.QTreeWidgetItem(self.baum, ["Ohne Projekt"])}
+        # nach Tiefe: der übergeordnete Ordner steht immer schon da
+        for p in sorted(journal.projekte, key=lambda p: (len(journal.pfad(p.id)), _natuerlich(p.name))):
+            item = QtWidgets.QTreeWidgetItem(knoten[p.eltern] if p.eltern in knoten and p.eltern else self.baum, [p.name])
+            item.setIcon(0, symbol)
+            item.setData(0, Qt.ItemDataRole.UserRole, p.id)
+            knoten[p.id] = item
+        self.baum.expandAll()
+        self.baum.setCurrentItem(knoten.get(e.projekt, knoten[""]))
+        self.nur_reaktion = QtWidgets.QRadioButton("Nur die Reaktion", checked=True)
+        self.mit_allem = QtWidgets.QRadioButton("Alles, mit Einwaagen und Durchführung")
+        knoepfe = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        knoepfe.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Abbrechen")
+        knoepfe.addButton(ui.button("Duplizieren", self.accept, primary=True), QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
+        knoepfe.rejected.connect(self.reject)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(f"<b>{html.escape(e.name or e.id)}</b>", wordWrap=True))
+        lay.addWidget(QtWidgets.QLabel("In welchen Ordner?"))
+        lay.addWidget(self.baum, 1)
+        lay.addWidget(QtWidgets.QLabel("Was übernehmen?"))
+        for knopf, text in ((self.nur_reaktion, "Edukte, Reagenzien, Produkte, Temperatur und Zeit. Die Mengen bleiben leer."),
+                            (self.mit_allem, "Zusätzlich Mengen, Protokollschritte, Durchführung und Literatur. Ausbeute, Uhrzeiten "
+                                             "und Messdaten bleiben beim alten Ansatz.")):
+            lay.addWidget(knopf)
+            lay.addWidget(QtWidgets.QLabel(text, objectName="muted", wordWrap=True, indent=26))
+        lay.addWidget(knoepfe)
+
+    @property
+    def projekt(self) -> str:
+        return self.baum.currentItem().data(0, Qt.ItemDataRole.UserRole) or ""
+
+    @property
+    def alles(self) -> bool:
+        return self.mit_allem.isChecked()
+
+
 # ------------------------------------------------------------------ Hauptfenster
 class Hauptfenster(QtWidgets.QMainWindow):
     def __init__(self, ordner: Path) -> None:
@@ -938,7 +999,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         kopf = QtWidgets.QWidget(objectName="header")
         lay = QtWidgets.QHBoxLayout(kopf)
         lay.addWidget(self.titel, 1)
-        for w in (self.gespeichert, self.status, menue):
+        duplizieren = ui.button("Duplizieren …", lambda: self.dupliziere(self.e), "Diese Reaktion als neuen Ansatz anlegen")
+        self.braucht_e.append(duplizieren)
+        for w in (self.gespeichert, self.status, duplizieren, menue):
             lay.addWidget(w)
         mitte = QtWidgets.QWidget(objectName="main")
         lay = QtWidgets.QVBoxLayout(mitte)
@@ -1107,6 +1170,16 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._zeige()
         self.titel.setFocus()
 
+    def dupliziere(self, e: Experiment) -> None:
+        d = DuplizierDialog(self, e, self.journal)
+        if not d.exec() or not self.speichere():
+            return
+        self.e = self.journal.dupliziere(e, d.projekt, d.alles)
+        self._zeige_neu(d.projekt)
+        self.melde("")
+        self._zeige()
+        self.titel.setFocus()
+
     def _zeige_neu(self, projekt: str) -> None:
         """Baum neu aufbauen und die Ordner bis ``projekt`` aufklappen, damit der neue Eintrag zu sehen ist."""
         zu = set(einstellungen().value("zugeklappt", "").split()) - {p.id for p in self.journal.pfad(projekt)}
@@ -1162,6 +1235,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _baummenue(self, punkt) -> None:
         item = self.liste.itemAt(punkt)
+        if item and (nummer := item.data(0, self.liste.EXPERIMENT)):
+            m = QtWidgets.QMenu(self)
+            m.addAction("Duplizieren …", lambda: self.dupliziere(self.journal.experimente[nummer]))
+            m.exec(self.liste.viewport().mapToGlobal(punkt))
+            return
         kennung = item.data(0, self.liste.PROJEKT) if item else None
         if not kennung:
             return
@@ -1189,6 +1267,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if self.messung:
             self.messung.schliesse()
         self.seiten.setCurrentIndex(int(e is not None))
+        self.seiten.widget(1).verticalScrollBar().setValue(0)
         for w in (self.titel, self.status, *self.braucht_e):
             w.setEnabled(e is not None)
         self.titel.setText(e.name if e else "")

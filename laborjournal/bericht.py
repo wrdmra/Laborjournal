@@ -54,7 +54,7 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
     if e.schritte:
         b += [("kopf", "Protokoll"),
               ("tabelle", [["Schritt", "Temperatur", "Start", "Ende", "Dauer (h:min:s)"],
-                           *([s.text, s.temperatur, zeitpunkt(s.start), zeitpunkt(s.ende) or "läuft", s.dauer()]
+                           *([s.text, s.temperatur, zeitpunkt(s.start), zeitpunkt(s.ende) or ("läuft" if s.start else ""), s.dauer()]
                              for s in e.schritte)], (34, 14, 19, 19, 14))]
     if e.text.strip():
         b += [("kopf", "Durchführung"), ("text", e.text.strip())]

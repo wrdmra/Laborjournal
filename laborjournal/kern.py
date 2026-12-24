@@ -11,7 +11,7 @@ import re
 import shutil
 import uuid
 import zipfile
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -120,10 +120,12 @@ def jetzt() -> str:
 class Schritt:
     text: str = ""
     temperatur: str = ""
-    start: str = ""
+    start: str = ""  # leer = noch nicht begonnen (aus einer duplizierten Reaktion)
     ende: str = ""  # leer = läuft noch
 
     def dauer(self) -> str:
+        if not self.start:
+            return ""
         ende = datetime.fromisoformat(self.ende) if self.ende else datetime.now().astimezone()
         s = max(0, int((ende - datetime.fromisoformat(self.start)).total_seconds()))
         return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
@@ -265,14 +267,22 @@ class Journal:
     def ist_leer(self, p: Projekt) -> bool:
         return not (any(q.eltern == p.id for q in self.projekte) or any(e.projekt == p.id for e in self.experimente.values()))
 
-    def neu(self, name: str = "", projekt: str = "") -> Experiment:
+    def neu(self, name: str = "", projekt: str = "", **felder) -> Experiment:
         nummern = [int(m[1]) for d in (self._basis, self.ordner / "Papierkorb") if d.is_dir()
                    for p in d.iterdir() if (m := re.match(r"LJ-(\d+)", p.name))]
-        e = Experiment(f"LJ-{max(nummern, default=0) + 1:03d}", name, projekt=projekt)
+        e = Experiment(f"LJ-{max(nummern, default=0) + 1:03d}", name, projekt=projekt, **felder)
         (self._basis / e.id).mkdir()
         self.speichere(e)
         self.experimente[e.id] = e
         return e
+
+    def dupliziere(self, e: Experiment, projekt: str, alles: bool) -> Experiment:
+        """Neue Reaktion aus einer vorhandenen: Stoffe und Bedingungen, mit ``alles`` auch Einwaagen, Protokollschritte,
+        Durchführung und Literatur. Ausbeute, Zeiten und Messdaten gehören zum alten Ansatz und kommen nie mit."""
+        rows = [replace(r) if alles and r.role != PRODUKT else replace(r, given="", value=None) for r in e.rows]
+        weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur) for s in e.schritte],
+                        literatur=[replace(x) for x in e.literatur]) if alles else {}
+        return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, **weiteres)
 
     def speichere(self, e: Experiment) -> None:
         write_text(self._basis / e.id / "reaktion.json", json.dumps(asdict(e), ensure_ascii=False, indent=1))

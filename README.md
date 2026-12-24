@@ -26,9 +26,12 @@ einem Release starten. Weitere Programme sind nicht nötig.
    ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem Programm weiter.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
    Laborjournal. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
-8. **Literatur:** DOI, Link oder freie Angabe eintragen. Zu einer DOI holt das Programm Autoren, Titel und Zeitschrift von
+8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und
+   entweder nur die Reaktion oder alles mit Einwaagen und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
+   bleiben beim alten Ansatz; übernommene Protokollschritte beginnen mit **Starten**.
+9. **Literatur:** DOI, Link oder freie Angabe eintragen. Zu einer DOI holt das Programm Autoren, Titel und Zeitschrift von
    Crossref; ein Klick öffnet die Arbeit.
-9. **Menü → Bericht** als Word oder Markdown.
+10. **Menü → Bericht** als Word oder Markdown.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.

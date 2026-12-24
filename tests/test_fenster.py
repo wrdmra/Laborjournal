@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from PySide6 import QtCore, QtWidgets
 
-from laborjournal import fenster, kern
+from laborjournal import bericht, fenster, kern
 from laborjournal.kern import Stoff
 
 PROPS = {"PropertyTable": {"Properties": [{"CID": 702, "SMILES": "CCO", "Title": "Ethanol"}]}}
@@ -206,6 +206,54 @@ def test_projekte_und_unterprojekte(w, monkeypatch):
     neu = kern.Journal(w.journal.ordner)
     assert [p.name for p in neu.pfad(neu.experimente[w.e.id].projekt)] == ["Praktikum X", "Versuch 10"]
     assert len(neu.projekte) == 2
+
+
+def test_duplizieren(w, monkeypatch):
+    j = w.journal
+    j.projekte = [kern.Projekt("Unter", "o", "u"), kern.Projekt("Oben", "", "o")]
+    w.neue_reaktion("o")
+    alt = w.e
+    w.titel.setText("Kupplung")
+    w.temperatur.setText("80 °C")
+    w.text.setPlainText("Gerührt.")
+    for s, rolle in ((Stoff(name="A", formula="C6H6", given="mg", value=78.0), kern.EDUKT),
+                     (Stoff(name="n-BuLi", formula="C4H9Li", conc=2.5, given="eq", value=1.1), kern.REAGENZ),
+                     (Stoff(name="P", formula="C6H12"), kern.PRODUKT)):
+        w.tabelle.setze_ein(s, rolle)
+    alt.rows[2].given, alt.rows[2].value = "mg", 50.0
+    alt.schritte.append(kern.Schritt("Zutropfen", "0 °C", kern.jetzt(), kern.jetzt()))
+    (j.daten(alt)).mkdir()
+    (j.daten(alt) / "ir.jdx").write_text("x")
+
+    def waehle_ziel(alles):
+        def exec_(d):
+            assert d.projekt == alt.projekt  # vorgewählt: der bisherige Ordner
+            d.baum.setCurrentItem(d.baum.findItems("Unter", QtCore.Qt.MatchFlag.MatchRecursive)[0])
+            d.mit_allem.setChecked(alles)
+            return True
+        monkeypatch.setattr(fenster.DuplizierDialog, "exec", exec_)
+
+    waehle_ziel(False)
+    w.dupliziere(alt)
+    leer = w.e
+    assert leer.id != alt.id and (leer.name, leer.projekt, leer.temperatur, leer.text) == ("Kupplung", "u", "80 °C", "")
+    assert [(r.name, r.role, r.conc, r.value) for r in leer.rows] == [
+        ("A", kern.EDUKT, None, None), ("n-BuLi", kern.REAGENZ, 2.5, None), ("P", kern.PRODUKT, None, None)]
+    assert leer.rows[0].ref and not leer.schritte
+
+    waehle_ziel(True)
+    w.dupliziere(alt)
+    voll = w.e
+    assert [r.value for r in voll.rows] == [78.0, 1.1, None] and voll.text == "Gerührt." and not j.dateien(voll)
+    assert (voll.schritte[0].text, voll.schritte[0].start, voll.schritte[0].dauer()) == ("Zutropfen", "", "")
+    assert bericht.bloecke(voll, [])
+    voll.rows[0].value = 1.0
+    assert alt.rows[0].value == 78.0 and alt.schritte[0].ende  # das Original bleibt, wie es ist
+    w.protokoll._beginne(voll.schritte[0])
+    w.protokoll._stopp(voll.schritte[0])
+    assert w.speichere()
+    neu = kern.Journal(j.ordner)
+    assert neu.experimente[voll.id].schritte[0].ende and neu.experimente[alt.id].rows[2].value == 50.0
 
 
 def test_literatur(w):

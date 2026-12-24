@@ -185,7 +185,8 @@ def test_neue_struktur_verwirft_alte_literaturwerte(app):
     assert (d.dichte.text(), d.siedepunkt.text(), d.stoff.cid) == ("", "", None) and "alten Struktur" in d.fehler.text()
 
 
-def test_cactus_springt_ein():
+def test_cactus_springt_ein(monkeypatch):
+    monkeypatch.setattr(kern, "bilde_name", lambda s: "")
     def fetch(url, pubchem=LookupError(), cactus="104-92-7\n"):
         antwort = (cactus if url.endswith("/cas") else "1-Bromo-4-methoxybenzene\n") if "cactus" in url else pubchem
         if isinstance(antwort, Exception):
@@ -195,7 +196,7 @@ def test_cactus_springt_ein():
     s = Stoff(smiles="COc1ccc(Br)cc1")
     url = kern.namensfrage(s)
     ueberlastet = ConnectionError("HTTP 503")
-    assert kern.hole_name(s, url, fetch) == kern.hole_name(s, url, lambda u: fetch(u, ueberlastet)) == ("1-Bromo-4-methoxybenzene", None)
+    assert kern.hole_name(s, url, fetch) == kern.hole_name(s, url, lambda u: fetch(u, ueberlastet)) == ("1-Bromo-4-methoxybenzene", None, "")
     d = stoffdaten.hole(s, fetch)
     assert stoffdaten.automatisch(s, d) == {"cas": "104-92-7"} and d["cid"] is None
     mehrere = stoffdaten.hole(s, lambda u: fetch(u, cactus="50643-04-4\n108-88-3"))
@@ -224,3 +225,24 @@ def test_cactus_springt_ein():
         raise ConnectionError("HTTP 503")
     with pytest.raises(ConnectionError):  # später noch einmal, nicht „unbekannt“
         kern.hole_name(s, url, offline_)
+
+
+def test_name_aus_der_struktur_als_letztes(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    aufrufe = []  # Platzhalter: hier zählt nur, wann und wie NISPO gefragt wird
+    monkeypatch.setitem(sys.modules, "nispo", SimpleNamespace(
+        smiles_to_iupac=lambda smiles, **k: aufrufe.append((smiles, k)) or "1-phenylbutane-1,3-dithiol"))
+    s = Stoff(smiles="CC(S)CC(S)c1ccccc1")
+
+    def unbekannt(u):
+        raise LookupError
+    assert kern.hole_name(s, kern.namensfrage(s), unbekannt) == ("1-phenylbutane-1,3-dithiol", None, "1-phenylbutane-1,3-dithiol")
+    assert aufrufe == [(s.smiles, {"timeout_seconds": None})]  # sonst öffnete das gebaute Programm sich selbst noch einmal
+
+    def ueberlastet(u):
+        raise ConnectionError("HTTP 503")
+    with pytest.raises(ConnectionError):  # der geläufige Name aus dem Verzeichnis geht vor, also später noch einmal
+        kern.hole_name(s, kern.namensfrage(s), ueberlastet)
+    assert not kern.bilde_name(Stoff(smiles="C" * 71)) and not kern.bilde_name(Stoff(formula="KOH")) and len(aufrufe) == 1

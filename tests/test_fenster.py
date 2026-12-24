@@ -706,7 +706,8 @@ def test_name_statt_summenformel(w):
     assert kern.Journal(w.journal.ordner).experimente["LJ-001"].rows[0].name == "Ethanol"
 
 
-def test_name_unbekannt_bleibt_ruhig(w):
+def test_name_unbekannt_bleibt_ruhig(w, monkeypatch):
+    monkeypatch.setattr(kern, "bilde_name", lambda s: "")
     anfragen = []
 
     def unbekannt(url):
@@ -724,6 +725,27 @@ def test_name_unbekannt_bleibt_ruhig(w):
     w._zeige()
     QtWidgets.QApplication.processEvents()
     assert len(anfragen) == 2 and "cactus" in anfragen[1] and "selbst eintragen" in zusatz()
+
+
+def test_gebildeter_name_ist_gekennzeichnet_bis_man_ihn_aendert(w, monkeypatch):
+    monkeypatch.setattr(kern, "bilde_name", lambda s: "1-phenylbutane-1,3-dithiol")
+
+    def unbekannt(url):
+        raise LookupError
+
+    w.neue_reaktion()
+    w.fetch = unbekannt
+    s = Stoff(smiles="CC(S)CC(S)c1ccccc1", formula="C10H14S2")
+    w.tabelle.setze_ein(s, kern.EDUKT)
+    w._merke_stoff(s)
+    zusatz = lambda: w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ)  # noqa: E731
+    warte(lambda: s.name == "1-phenylbutane-1,3-dithiol")
+    assert "automatisch aus der Struktur" in zusatz()
+    assert w.speichere() and "automatisch" in zusatz()
+    assert kern.Journal(w.journal.ordner).experimente[w.e.id].rows[0].name_auto == s.name
+    s.name = "Dithiol A"
+    w.tabelle.zeige()
+    assert "automatisch" not in zusatz()
 
 
 def test_name_pubchem_ueberlastet_wird_gesagt_und_wiederholt(w):

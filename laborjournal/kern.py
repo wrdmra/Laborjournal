@@ -273,7 +273,7 @@ class Experiment:
     projekt: str = ""  # Kennung des Projekts, leer = ohne
     literatur: list[Literatur] = field(default_factory=list)
     dc: list[DC] = field(default_factory=list)
-    sicherheit: str = ""  # Schutzmaßnahmen, Entsorgung
+    sicherheit: str = ""  # nicht mehr angezeigt; bleibt, damit alte Einträge nicht verloren gehen
 
     @classmethod
     def from_dict(cls, d: dict) -> "Experiment":
@@ -285,7 +285,7 @@ class Experiment:
         return e
 
     def schema(self) -> str:
-        """Reaktionsschema als SVG; ``ValueError``, solange Edukt oder Produkt fehlt."""
+        """Reaktionsschema als SVG; ``ValueError``, solange weder Edukt noch Produkt da ist."""
         return schema.svg(self.rows, rechne(self.rows), self.temperatur, self.zeit)
 
 

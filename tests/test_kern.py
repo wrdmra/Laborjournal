@@ -170,14 +170,10 @@ def test_dauer_unlesbar(text):
         kern.lies_dauer(text)
 
 
-def test_bericht_ohne_sicherheit_mit_dc():
-    from laborjournal import gefahren
-
+def test_bericht_mit_dc_und_alte_sicherheitsangaben_bleiben():
     rows = buli_ansatz()
     rows[0].h, rows[0].signal = "H225 H360FD H300+H310", "Gefahr"
     e = kern.Experiment("LJ-001", rows=rows, sicherheit="Abzug", dc=[kern.DC("2026-01-01T10:00:00+01:00", "Hexan/EtOAc 4:1", "UV", "0,35", "ok")])
     text = str(bericht.bloecke(e, []))
     assert "H225" not in text and "Abzug" not in text and "Hexan/EtOAc 4:1" in text
-    assert gefahren.wortlaut("H300+H310") == "Lebensgefahr bei Verschlucken. Lebensgefahr bei Hautkontakt."
-    assert gefahren.codes("h225; EUH014 und H300 + H310") == "H225 EUH014 H300+H310"
     assert kern.Experiment.from_dict(asdict(e)) == e

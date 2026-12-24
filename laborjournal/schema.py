@@ -40,8 +40,8 @@ def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "") ->
             text = umbrich(ansatz.label(r), max(NAME, b), FONT - 1)
             platz = max(b, *(_width(t, FONT - 1) for t in text)) + 12
             seiten[r.role == ansatz.PRODUKT].append((bild, b, h, text, f"{r.nu:g}" if r.nu not in (0, 1) else "", platz))
-    if not all(seiten):
-        raise ValueError("Für das Schema braucht es mindestens ein Edukt und ein Produkt.")
+    if not any(seiten):
+        raise ValueError("Für das Schema braucht es mindestens ein Edukt oder Produkt.")
     unter = umbrich(", ".join(mittel), PFEIL, FONT) if mittel else []
     unter += [t] if (t := ", ".join(x for x in (temperatur.strip(), zeit.strip()) if x)) else []
 

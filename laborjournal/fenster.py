@@ -19,7 +19,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, bericht, gefahren, kern, update
+from . import __version__, bericht, kern, update
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -157,12 +157,6 @@ class StoffDialog(QtWidgets.QDialog):
         self.herkunft = QtWidgets.QLineEdit(s.herkunft, placeholderText="z. B. Sigma-Aldrich, Charge BCCD1234")
         self.aussehen = QtWidgets.QLineEdit(s.aussehen, placeholderText="z. B. farbloser Feststoff")
         self.schmelzpunkt = QtWidgets.QLineEdit(s.schmelzpunkt, placeholderText="z. B. 82–84 °C")
-        self.signal = QtWidgets.QComboBox()
-        self.signal.addItems(["", "Achtung", "Gefahr"])
-        self.signal.setCurrentText(s.signal)
-        self.h = QtWidgets.QLineEdit(s.h.replace(" ", ", "), placeholderText="z. B. H225, H314")
-        self.p = QtWidgets.QLineEdit(s.p.replace(" ", ", "), placeholderText="z. B. P210, P280")
-        self.h.setToolTip(s.gefahr_quelle)
         form = QtWidgets.QFormLayout()
         form.addRow("Name", self.name)
         form.addRow("CAS-Nummer", self.cas)
@@ -180,11 +174,6 @@ class StoffDialog(QtWidgets.QDialog):
             form.addRow("Schmelzpunkt", self.schmelzpunkt)
         else:
             form.addRow("Hersteller, Charge", self.herkunft)
-        gefahr = QtWidgets.QHBoxLayout()
-        gefahr.addWidget(self.signal)
-        gefahr.addWidget(self.h, 1)
-        form.addRow("H-Sätze", gefahr)
-        form.addRow("P-Sätze", self.p)
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
@@ -218,9 +207,6 @@ class StoffDialog(QtWidgets.QDialog):
         self.formel.setText(m.formula)
         self.m.clear()
         self.stoff.cid = None  # gehört zur alten Struktur
-        for feld in (self.h, self.p):
-            feld.clear()
-        self.signal.setCurrentIndex(0)
         self.pubchem.setEnabled(False)
         self._melde("")
         self._zeige_bild()
@@ -297,15 +283,9 @@ class StoffDialog(QtWidgets.QDialog):
             return
         if werte["density"] != s.density and not s.density_source.startswith("PubChem"):
             s.density_source = ""
-        gefahr = dict(signal=self.signal.currentText(), h=gefahren.codes(self.h.text()), p=gefahren.codes(self.p.text(), "P"))
-        if self.h.text().strip() and not gefahr["h"] or self.p.text().strip() and not gefahr["p"]:
-            self._melde("H- und P-Sätze bitte als Kennung eintragen, z. B. H225 oder P210.")
-            return
-        if any(getattr(s, k) != v for k, v in gefahr.items()):  # ganz geleert: beim nächsten Mal neu abrufen
-            gefahr |= dict(piktogramme="", gefahr_quelle="eigene Angabe" if any(gefahr.values()) else "")
         self.stoff = replace(s, name=self.name.text().strip(), cas=self.cas.text().strip(), smiles=smiles, formula=formel,
                              solvent=self.solvent.text().strip(), herkunft=self.herkunft.text().strip(),
-                             aussehen=self.aussehen.text().strip(), schmelzpunkt=self.schmelzpunkt.text().strip(), **werte, **gefahr)
+                             aussehen=self.aussehen.text().strip(), schmelzpunkt=self.schmelzpunkt.text().strip(), **werte)
         self.accept()
 
 
@@ -466,6 +446,13 @@ def eintragbar(s: Stoff | None, spalte: int) -> bool:
     return spalte != AEQ or not (s.ref or s.role == kern.PRODUKT)
 
 
+SCHLOSS = 24  # Breite des Schlosses links in der Spalte Äquivalente
+
+
+def mit_schloss(s: Stoff | None) -> bool:
+    return s is not None and s.role not in (kern.LOESUNGSMITTEL, kern.PRODUKT)
+
+
 class Zellen(QtWidgets.QStyledItemDelegate):
     """Name über beliebig viele Zeilen mit den Stoffdaten darunter; Mengen als Eingabefelder."""
     UMBRUCH = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -521,6 +508,10 @@ class Zellen(QtWidgets.QStyledItemDelegate):
             p.drawText(r.adjusted(0, hoch + 2, 0, 0), self.UMBRUCH, index.data(ZUSATZ) or "")
         else:
             r = self._feld(opt.rect)
+            if index.column() == AEQ and mit_schloss(s):
+                p.setPen(QtGui.QColor(style.TEXT) if s.ref else blass)
+                p.drawText(QtCore.QRect(r.x(), r.y(), SCHLOSS, r.height()), Qt.AlignmentFlag.AlignCenter, "🔒" if s.ref else "🔓")
+                r = r.adjusted(SCHLOSS, 0, 0, 0)
             if eintragbar(s, index.column()):
                 p.setRenderHint(p.RenderHint.Antialiasing)
                 p.setPen(QtGui.QColor(style.FIELD))
@@ -543,7 +534,10 @@ class Zellen(QtWidgets.QStyledItemDelegate):
         return QtWidgets.QLineEdit(parent, placeholderText=einheit(s, index.column()))
 
     def updateEditorGeometry(self, editor, option, index) -> None:
-        editor.setGeometry(self._feld(option.rect))
+        r = self._feld(option.rect)
+        if index.column() == AEQ and mit_schloss(index.siblingAtColumn(0).data(ZEILE)):
+            r = r.adjusted(SCHLOSS, 0, 0, 0)
+        editor.setGeometry(r)
 
     def setModelData(self, editor, model, index) -> None:
         """Nur eine echte Änderung zählt als Eingabe. Eine bloße Zahl behält die Einheit, die im Feld stand."""
@@ -585,6 +579,15 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         kopf.setSectionResizeMode(STOFF, QtWidgets.QHeaderView.ResizeMode.Stretch)
         kopf.sectionResized.connect(lambda i, *_: i == STOFF and QtCore.QTimer.singleShot(0, self, self._hoehe))
 
+    def mousePressEvent(self, e) -> None:
+        index = self.indexAt(e.position().toPoint())
+        s = index.siblingAtColumn(0).data(ZEILE)
+        links = e.position().x() - self.visualRect(index).x()
+        if e.button() == Qt.MouseButton.LeftButton and index.column() == AEQ and mit_schloss(s) and links < SCHLOSS + 4:
+            self.setze_schloss(s)
+            return
+        super().mousePressEvent(e)
+
     def _klick(self, item, spalte: int) -> None:
         if eintragbar(item.data(0, ZEILE), spalte):
             self.editItem(item, spalte)
@@ -594,8 +597,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         if spalte == STOFF:
             self.bearbeite()
         elif s is not None and s.ref and spalte == AEQ:
-            self.meldung.emit("Dieser Stoff ist fest 1 Äquivalent, die anderen richten sich nach ihm. Zum Ändern einen anderen "
-                              "Stoff anklicken und „Als 1 Äq. festlegen“ wählen.")
+            self.setze_schloss(s)
 
     # ---- Ziehen und Ablegen
     def mimeTypes(self):
@@ -672,11 +674,14 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         kern.entferne(self.rows, s)
         self._fertig()
 
-    def bezug(self) -> None:
-        s = self.gewaehlt()
-        if s is None or s.role in (kern.LOESUNGSMITTEL, kern.PRODUKT):
-            self.meldung.emit("Zuerst ein Edukt oder Reagenz anklicken.")
+    def setze_schloss(self, s: Stoff) -> None:
+        """Offenes Schloss: dieser Stoff wird 1 Äquivalent. Das geschlossene öffnet sich erst, wenn ein anderes schließt,
+        denn ohne Bezug ließen sich keine Äquivalente rechnen."""
+        if s.ref:
+            self.meldung.emit("Dieser Stoff ist 1 Äquivalent. Soll ein anderer die 1 sein, dort auf das offene Schloss "
+                              "klicken; dann lässt sich hier eine Zahl eintragen.")
             return
+        self.meldung.emit("")
         kern.setze_bezug(self.rows, s)
         self._fertig(s)
 
@@ -693,7 +698,6 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             return
         m = QtWidgets.QMenu(self)
         m.addAction("Bearbeiten …", self.bearbeite)
-        m.addAction("Als 1 Äq. festlegen", self.bezug)
         for rolle, titel in kern.GRUPPEN.items():
             if rolle != s.role:
                 m.addAction(f"Nach „{titel}“ verschieben", lambda r=rolle: self.setze_ein(s, r))
@@ -753,7 +757,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         if produkt:
             texte[AEQ] = "–" if o.yield_pct is None else komma(f"{o.yield_pct:.1f} %")
         elif s.ref:
-            texte[AEQ] = "1,00  fest"
+            texte[AEQ] = "1,00"
         elif o.eq is not None:
             texte[AEQ] = komma(f"{o.eq:.2f}") if o.eq >= 0.0995 else ansatz.sig(o.eq, 2, True)
         vorgabe = VORGABE.get(s.given) if s.value is not None else None
@@ -782,6 +786,8 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             item.setToolTip(vorgabe[0], "Von dir eingetragen; die übrigen Werte sind daraus berechnet")
         if s.ref:
             item.setToolTip(AEQ, "Fest 1 Äquivalent: Änderst du hier die Masse, rechnen sich die anderen Stoffe mit um")
+        elif mit_schloss(s):
+            item.setToolTip(AEQ, "Auf das Schloss klicken: dieser Stoff wird 1 Äquivalent")
         return item
 
 
@@ -1307,7 +1313,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._molekuele_ungespeichert = False
         self._backup_laeuft = False
         self._sperre: QtCore.QLockFile | None = None
-        self._gefahren_laufen: set[int] = set()
         self._gemeldet: set[tuple] = set()  # Schritte, deren Wecker schon geklingelt hat
 
         # links
@@ -1348,9 +1353,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.zeit = QtWidgets.QLineEdit(placeholderText="z. B. 2 h")
         self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.protokoll = Protokoll()
-        self.gefahren = QtWidgets.QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText,
-                                         textInteractionFlags=Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.sicherheit = QtWidgets.QLineEdit(placeholderText="Schutzmaßnahmen und Entsorgung, z. B. Abzug, Schutzgas; Quench mit iPrOH")
         self.dc = DCListe()
         self.text = Freitext(placeholderText="Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …")
         self.text.setMinimumHeight(260)
@@ -1386,28 +1388,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.setContentsMargins(20, 8, 20, 20)
         lay.setSpacing(8)
         lay.addWidget(self.info)
-        # Sicherheit: eine Zeile mit den Warnungen, aufklappbar
-        self.sicher_knopf = QtWidgets.QPushButton("▸ Sicherheit", objectName="sprungziel", checkable=True)
-        self.sicher_knopf.setToolTip("Gefahrenhinweise und Schutzmaßnahmen ein- oder ausblenden")
-        self.sicher_kurz = QtWidgets.QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText)
-        self.sicher_inhalt = teil(self.gefahren, self.sicherheit)
-        self.sicher_inhalt.hide()
-        self.sicher_knopf.toggled.connect(self.sicher_inhalt.setVisible)
-        self.sicher_knopf.toggled.connect(lambda an: self.sicher_knopf.setText(("▾" if an else "▸") + " Sicherheit"))
-        kopfzeile = QtWidgets.QHBoxLayout()
-        kopfzeile.addWidget(self.sicher_knopf, 0, Qt.AlignmentFlag.AlignTop)
-        kopfzeile.addWidget(self.sicher_kurz, 1)
-        lay.addLayout(kopfzeile)
-        lay.addWidget(self.sicher_inhalt)
-        lay.addWidget(self.literatur)
         lay.addWidget(self.schema)
         lay.addLayout(ui.row(QtWidgets.QLabel("Temperatur"), self.temperatur, QtWidgets.QLabel("Zeit"), self.zeit))
+        lay.addWidget(self.literatur)
         lay.addWidget(abschnitt("Stoffe und Mengen", "Stoffe"))
         self.tabelle.header().setToolTip("Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. "
                                          "Fett steht, was du eingetragen hast, der Rest wird berechnet.")
         lay.addWidget(self.tabelle)
         lay.addLayout(ui.row(ui.button("Bearbeiten …", self.tabelle.bearbeite, "Dichte, Gehalt oder Lösung (z. B. 2,5 M in Hexan)"),
-                             ui.button("Als 1 Äq. festlegen", self.tabelle.bezug, "Nach diesem Stoff richten sich alle Äquivalente"),
                              ui.button("Skalieren …", self.tabelle.skaliere, "Ganzen Ansatz vergrößern oder verkleinern"),
                              ui.button("Entfernen", self.tabelle.entferne), self.warnung, stretch_last=True))
         lay.addWidget(abschnitt("Durchführung"))
@@ -1461,7 +1449,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         self.speicheruhr = QtCore.QTimer(self, singleShot=True, interval=800)
         self.speicheruhr.timeout.connect(self.speichere)
-        for feld in (self.titel, self.temperatur, self.zeit, self.sicherheit):
+        for feld in (self.titel, self.temperatur, self.zeit):
             feld.textChanged.connect(self._geaendert)
         self.text.textChanged.connect(self._geaendert)
         self.status.currentIndexChanged.connect(self._geaendert)
@@ -1735,7 +1723,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.temperatur.setText(e.temperatur)
             self.zeit.setText(e.zeit)
             self.text.setPlainText(e.text)
-            self.sicherheit.setText(e.sicherheit)
             self.dc.eintraege = e.dc
             self.dc.zeige()
             self.tabelle.rows = e.rows
@@ -1747,9 +1734,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.literatur.zeige()
             self._zeitschritt_offen = False
             self._abschnitte()
-            self.sicher_knopf.setChecked(False)
             self._zeige_schema()
-            self._lade_gefahren()
         else:
             self.protokoll.schritte = []
             self.dc.eintraege = []
@@ -1801,73 +1786,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.schema.zeige(self.e)
         self.warnung.setText(" ".join(kern.rechne(self.e.rows).warnings) if any(r.value for r in self.e.rows) else "")
 
-    # -------------------------------------------------------------- Sicherheit
-    def _zeige_gefahren(self) -> None:
-        zeilen, farbe = [], {"Gefahr": "#9f2f2d", "Achtung": "#8a5a00"}
-        for s in self.e.rows:
-            if s.h or s.signal or s.p:
-                saetze = " ".join(gefahren.wortlaut(h) or h for h in s.h.split())
-                rechts = (f"<b style='color:{farbe.get(s.signal, style.TEXT)}'>{s.signal}</b> {html.escape(s.h.replace(' ', ', '))}<br>"
-                          f"<span style='color:{style.MUTED}'>{html.escape(saetze)}</span>")
-            else:
-                grund = ("wird bei PubChem abgerufen …" if s.cid in self._gefahren_laufen else
-                         "PubChem nennt keine Einstufung. H-Sätze aus dem Sicherheitsdatenblatt per Doppelklick auf den Stoffnamen eintragen" if s.gefahr_quelle else
-                         "PubChem war nicht erreichbar, nächster Versuch beim Öffnen der Reaktion" if s.cid else
-                         "keine Angaben, H-Sätze lassen sich per Doppelklick auf den Stoffnamen eintragen")
-                kopf = "" if s.cid in self._gefahren_laufen else f"<b style='color:{farbe['Achtung']}'>Ungeklärt</b> "
-                rechts = f"{kopf}<span style='color:{style.MUTED}'>{grund}</span>"
-            zeilen.append(f"<tr><td width='34%'>{html.escape(umbrechbar(ansatz.label(s)))}</td><td>{rechts}</td></tr>")
-        self.gefahren.setText(
-            f"<table width='100%' cellpadding='4'>{''.join(zeilen)}</table><span style='color:{style.MUTED}'>"
-            "Angaben gelten für den reinen Stoff, nicht für die Lösung. Maßgeblich ist das Sicherheitsdatenblatt des Herstellers.</span>"
-            if zeilen else f"<span style='color:{style.MUTED}'>Die Gefahrenhinweise erscheinen, sobald Stoffe eingetragen sind.</span>")
-        self._zeige_kurz(farbe)
-
-    def _zeige_kurz(self, farbe: dict[str, str]) -> None:
-        """Die eine Zeile neben „Sicherheit“: was gefährlich oder ungeklärt ist, dazu die eigenen Maßnahmen."""
-        gruppen: dict[str, list[str]] = {"Gefahr": [], "Achtung": [], "Ungeklärt": [], "wird abgerufen": []}
-        for s in self.e.rows:
-            if s.signal == "Gefahr":
-                art = "Gefahr"
-            elif s.h or s.signal or s.p:
-                art = "Achtung"
-            else:
-                art = "wird abgerufen" if s.cid in self._gefahren_laufen else "Ungeklärt"
-            gruppen[art].append(html.escape(umbrechbar(ansatz.label(s))))
-        teile = [f"<b style='color:{farbe.get(art, farbe['Achtung'])}'>{art}:</b> {', '.join(namen)}"
-                 for art, namen in gruppen.items() if namen]
-        if self.e.sicherheit:
-            teile.append(html.escape(self.e.sicherheit))
-        self.sicher_kurz.setText(" &nbsp;·&nbsp; ".join(teile) or f"<span style='color:{style.MUTED}'>noch keine Stoffe</span>")
-
-    def _lade_gefahren(self) -> None:
-        """Für Stoffe mit PubChem-Nummer von selbst; gesendet wird nur die Nummer."""
-        e, fetch = self.e, self.fetch
-        cids = {s.cid for s in e.rows if s.cid and not s.gefahr_quelle} - self._gefahren_laufen
-        self._gefahren_laufen |= cids
-        for cid in cids:
-            ui.background(self, lambda cid=cid: gefahren.hole(cid, fetch), lambda r, cid=cid: self._gefahren_da(e, cid, r))
-        self._zeige_gefahren()
-
-    def _gefahren_da(self, e: Experiment, cid: int, ergebnis) -> None:
-        self._gefahren_laufen.discard(cid)
-        if isinstance(ergebnis, Exception):
-            if self.e:
-                self._zeige_gefahren()
-            return
-        e = self.journal.experimente.get(e.id)  # inzwischen vielleicht ein früherer Stand oder gelöscht
-        offen = [s for s in (*(e.rows if e else ()), *(self.e.rows if self.e else ()), *self.journal.molekuele)
-                 if s.cid == cid and not s.gefahr_quelle]
-        for s in offen:
-            for feld, wert in ergebnis.items():
-                setattr(s, feld, wert)
-        self._molekuele_ungespeichert |= any(s is m for s in offen for m in self.journal.molekuele)
-        if e and e is not self.e:
-            self.journal.speichere(e)
-        if self.e:
-            self._geaendert()
-            self._zeige_gefahren()
-
     def _neuer_stoff(self, rolle: str) -> None:
         d = NeuDialog(self, rolle, self.journal.molekuele)
         if d.exec():
@@ -1881,7 +1799,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.journal.molekuele = [s, *(x for x in self.journal.molekuele if not gleich(x))]
         self._molekuele_ungespeichert = True
         self._merke()
-        self._lade_gefahren()
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:
@@ -1889,11 +1806,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         e = self.e
         e.name, e.status, e.text = self.titel.text().strip(), self.status.currentText(), self.text.toPlainText()
         e.temperatur, e.zeit = self.temperatur.text().strip(), self.zeit.text().strip()
-        e.sicherheit = self.sicherheit.text().strip()
-        if self.sender() not in (self.text, self.sicherheit, self.dc):
+        if self.sender() not in (self.text, self.dc):
             self._zeige_schema()
-        if self.sender() in (self.tabelle, self.sicherheit):
-            self._zeige_gefahren()
         if self.sender() in (self.dc, self.protokoll):
             self._abschnitte()
         if item := self._eintrag(e):

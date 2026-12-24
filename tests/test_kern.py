@@ -1,3 +1,4 @@
+from dataclasses import asdict
 import json
 
 import pytest
@@ -155,3 +156,28 @@ def test_schema_bricht_lange_namen_um():
     rows[0].name = name
     breite = lambda s: int(s.split("width='")[1].split("'")[0])  # noqa: E731
     assert breite(kern.Experiment("x", rows=rows).schema()) < breite(kurz) + 150
+
+
+@pytest.mark.parametrize("text, sekunden", [("", 0), ("30 min", 1800), ("45", 2700), ("1,5 h", 5400), ("1 h 30 min", 5400),
+                                            ("1:30", 5400), ("20 s", 20), ("2 d", 172800)])
+def test_dauer(text, sekunden):
+    assert kern.lies_dauer(text) == sekunden
+
+
+@pytest.mark.parametrize("text", ["bald", "1 Jahr", "3 h oder so", "1.2.3"])
+def test_dauer_unlesbar(text):
+    with pytest.raises(ValueError):
+        kern.lies_dauer(text)
+
+
+def test_bericht_sicherheit_und_dc():
+    from laborjournal import gefahren
+
+    rows = buli_ansatz()
+    rows[0].h, rows[0].signal = "H225 H360FD H300+H310", "Gefahr"
+    e = kern.Experiment("LJ-001", rows=rows, dc=[kern.DC("2026-01-01T10:00:00+01:00", "Hexan/EtOAc 4:1", "UV", "0,35", "ok")])
+    text = str(bericht.bloecke(e, []))
+    assert "H225: Flüssigkeit und Dampf leicht entzündbar." in text and "Ohne Angaben" in text and "Hexan/EtOAc 4:1" in text
+    assert gefahren.wortlaut("H300+H310") == "Lebensgefahr bei Verschlucken. Lebensgefahr bei Hautkontakt."
+    assert gefahren.codes("h225; EUH014 und H300 + H310") == "H225 EUH014 H300+H310"
+    assert kern.Experiment.from_dict(asdict(e)) == e

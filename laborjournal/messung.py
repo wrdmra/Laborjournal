@@ -13,9 +13,8 @@ from peakwerk import ordner, session, ui
 from peakwerk.app import MainWindow, NmrView, sniffed
 from peakwerk.nmr import core
 
+from .bericht import BILDER, lade_bild
 from .kern import NMR_AUSWERTUNG
-
-BILDER = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
 
 
 # Im Laborjournal überflüssig: Dateien öffnet die Reaktion, verglichen wird im großen Programm, andere Reiter gibt es nicht
@@ -141,7 +140,7 @@ class Messung(QtWidgets.QWidget):
     def _bild(self, pfad: Path) -> QtWidgets.QWidget:
         w = QtWidgets.QScrollArea(alignment=QtCore.Qt.AlignmentFlag.AlignCenter)
         bild = QtWidgets.QLabel()
-        bild.setPixmap(QtGui.QPixmap(str(pfad)))
+        bild.setPixmap(QtGui.QPixmap.fromImage(lade_bild(pfad, 1600, 1600)))
         w.setWidget(bild)
         return w
 

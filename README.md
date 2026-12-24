@@ -34,7 +34,16 @@ einem Release starten. Weitere Programme sind nicht nötig.
    bleiben beim alten Ansatz; übernommene Protokollschritte beginnen mit **Starten**.
 9. **Literatur:** DOI, Link oder freie Angabe eintragen. Zu einer DOI holt das Programm Autoren, Titel und Zeitschrift von
    Crossref; ein Klick öffnet die Arbeit.
-10. **Menü → Bericht** als Word oder Markdown.
+10. **Sicherheit:** Zu Stoffen mit PubChem-Nummer holt das Programm Signalwort, H- und P-Sätze (gesendet wird nur die
+    Nummer) und zeigt die H-Sätze auf Deutsch. Ohne Einstufung steht „Ungeklärt“; dann die H-Sätze aus dem Sicherheitsdatenblatt
+    per Doppelklick auf den Stoffnamen eintragen, sie werden für das nächste Mal gemerkt.
+11. **Wecker nach …** beim Timer: `30 min` oder `1,5 h`. Das Programm meldet sich, solange es offen ist.
+12. **DC eintragen:** Laufmittel, Detektion, Rf-Werte, Ergebnis. Fotos in die Analytik ziehen oder mit **Bild einfügen** aus der
+    Zwischenablage holen; sie erscheinen klein auf der Seite und im Bericht.
+13. **Skalieren …** vervielfacht alle eingetragenen Mengen. Aussehen und Schmelzpunkt des Produkts sowie Hersteller und
+    Charge stehen unter **Bearbeiten …**.
+14. **Menü → Frühere Stände …** zeigt ältere Fassungen einer Reaktion (etwa alle 30 Minuten eine) und holt sie zurück.
+15. **Menü → Bericht** als Word oder Markdown.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -57,5 +66,5 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `bericht.py` Export, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `bericht.py` Export, `gefahren.py` H- und P-Sätze, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in `laborjournal/__init__.py`, dann Tag `v…`.

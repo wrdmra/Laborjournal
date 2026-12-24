@@ -24,9 +24,14 @@ def waehle(w, kennung):
     w.liste.setCurrentItem(w._eintrag(w.journal.experimente[kennung]))
 
 
+def offline(url):
+    raise ConnectionError("Tests ohne Netz")
+
+
 @pytest.fixture
 def w(app, tmp_path):
     w = fenster.Hauptfenster(tmp_path / "journal")
+    w.fetch = offline
     w.show()
     yield w
     w.close()
@@ -397,3 +402,103 @@ def test_abruf_wiederholt_nur_bei_ueberlastung(monkeypatch):
     with pytest.raises(ConnectionError):
         fenster.fetch_text("x")
     assert not antworten
+
+
+GHS = {"Record": {"Reference": [{"ReferenceNumber": 1, "SourceName": "Regulation (EC) No 1272/2008 of the European Parliament"},
+                                {"ReferenceNumber": 2, "SourceName": "European Chemicals Agency (ECHA)"},
+                                {"ReferenceNumber": 3, "SourceName": "NITE-CMC"}],
+                  "Section": [{"Information": [
+                      {"ReferenceNumber": n, "Name": name, "Value": {"StringWithMarkup": [{"String": t} for t in texte]}}
+                      for n, name, texte in [
+                          (1, "Signal", ["Danger"]), (1, "GHS Hazard Statements", ["H225: Highly Flammable [Danger]"]),
+                          (2, "GHS Hazard Statements", ["H225 (> 99.9%): x", "H319 (37.7%): y", "H301 (3%): selten"]),
+                          (2, "Precautionary Statement Codes", ["P210, P303+P361+P353, and P501 (click)"]),
+                          (3, "GHS Hazard Statements", ["H350: May cause cancer"])]]}]}}
+
+
+def test_gefahrenhinweise(w):
+    w.neue_reaktion()
+    gefragt = []
+    w.fetch = lambda url: gefragt.append(url) or json.dumps(GHS)
+    s = Stoff(name="Ethanol", formula="C2H6O", cid=702)
+    w.tabelle.setze_ein(s, kern.EDUKT)
+    w._merke_stoff(s)
+    warte(lambda: s.h)
+    assert (s.signal, s.h, s.p) == ("Gefahr", "H225 H319", "P210 P303+P361+P353 P501") and len(gefragt) == 1
+    assert w.journal.molekuele[0].h == "H225 H319" and "leicht entzündbar" in w.gefahren.text()
+    d = fenster.StoffDialog(w, s, True)
+    d.h.setText("h225, H314")
+    d._fertig()
+    assert (d.stoff.h, d.stoff.gefahr_quelle) == ("H225 H314", "eigene Angabe")
+    w.neue_reaktion()  # offline: bleibt offen und stört nicht
+    w.fetch = offline
+    x = Stoff(name="X", formula="CH4", cid=297)
+    w.tabelle.setze_ein(x, kern.EDUKT)
+    w._merke_stoff(x)
+    warte(lambda: not w._gefahren_laufen)
+    assert not x.gefahr_quelle and "nicht erreichbar" in w.gefahren.text()
+
+
+def test_wecker_dc_und_skalieren(w, monkeypatch):
+    w.neue_reaktion()
+    p = w.protokoll
+    p.wecker.setText("bald")
+    p.start()
+    assert not w.e.schritte and w.hinweis.isVisible()
+    p.wecker.setText("30 min")
+    p.start()
+    s = w.e.schritte[0]
+    w._klingle()
+    assert s.soll == 1800 and not w._gemeldet
+    s.start = "2020-01-01T10:00:00+01:00"
+    w.neue_reaktion()  # klingelt auch, wenn eine andere Reaktion offen ist
+    w._klingle()
+    w._klingle()
+    boxen = [b for b in w.findChildren(QtWidgets.QMessageBox) if b.windowTitle() == "Zeit abgelaufen"]
+    assert len(boxen) == 1 and not boxen[0].isModal()
+    boxen[0].close()
+
+    w.dc.neu()
+    w.dc.tabelle.item(0, 1).setText("Hexan/EtOAc 4:1")
+    w.dc.neu()
+    assert [d.laufmittel for d in w.e.dc] == ["Hexan/EtOAc 4:1"] * 2
+
+    w.tabelle.setze_ein(Stoff(name="A", formula="CH4O", given="g", value=1.5), kern.EDUKT)
+    w.tabelle.setze_ein(Stoff(name="B", formula="CH4O", given="eq", value=2), kern.REAGENZ)
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getDouble", lambda *a: (2.0, True))
+    w.tabelle.skaliere()
+    assert [r.value for r in w.e.rows] == [3.0, 2]
+
+
+def test_foto_und_fruehere_staende(w, monkeypatch):
+    from PySide6 import QtGui
+
+    w.neue_reaktion()
+    w.text.setPlainText("alt")
+    w.speichere()
+    ordner = w.journal.ordner / "Experimente/LJ-001"
+    assert len(list((ordner / "Verlauf").iterdir())) == 1  # leerer Anfang; der nächste Stand folgt erst nach 30 min
+    w.text.setPlainText("neu")
+    w.speichere()
+    assert len(w.journal.staende(w.e)) == 1
+    bild = QtGui.QImage(3000, 2000, QtGui.QImage.Format.Format_RGB32)
+    bild.fill(QtGui.QColor("orange"))
+    QtWidgets.QApplication.clipboard().setImage(bild)
+    w.text.paste()
+    assert w.analytik.bilder.count() == 1 and w.text.toPlainText() == "neu"
+    (ordner / "Verlauf/20200101-100000.json").write_text(
+        json.dumps({"id": "x", "name": "Früher", "text": "ganz alt"}), encoding="utf-8")
+
+    def aeltesten(d):
+        d.liste.setCurrentRow(d.liste.count() - 1)
+        assert "ganz alt" in d.vorschau.toPlainText()
+        return True
+
+    monkeypatch.setattr(fenster.StandDialog, "exec", aeltesten)
+    w.zeige_staende()
+    assert (w.e.id, w.titel.text(), w.text.toPlainText()) == ("LJ-001", "Früher", "ganz alt")
+    assert any("neu" in p.read_text(encoding="utf-8") for p in w.journal.staende(w.e))  # nichts ging verloren
+    ziel = w.journal.ordner.parent / "b.docx"
+    bericht.schreibe_word(w.e, w.journal.dateien(w.e), ziel)
+    import zipfile
+    assert sum(n.startswith("word/media/") for n in zipfile.ZipFile(ziel).namelist()) == 1

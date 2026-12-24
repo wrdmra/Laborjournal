@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.parse
 from dataclasses import asdict, replace
@@ -18,7 +19,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import bericht, kern
+from . import bericht, gefahren, kern
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -38,9 +39,13 @@ QPushButton#datei { border: none; background: transparent; color: #1f6c9f; text-
 QPushButton#datei:hover { text-decoration: underline; }
 QPushButton#plus { border: none; background: transparent; color: #1f6c9f; padding: 2px 8px; }
 QPushButton#plus:hover { background: #e8e7e2; }
+QWidget#sprung { background: #ffffff; border-bottom: 1px solid #ebe9e4; }
+QPushButton#sprungziel { border: none; background: transparent; color: #6b6a66; padding: 3px 8px; }
+QPushButton#sprungziel:hover { color: #111111; background: #efeee9; }
+QListWidget#bilder { border: none; background: transparent; }
 """
 # Nur diese Dateien öffnet Windows; Spektren, PDF und Bilder zeigt das Laborjournal selbst
-EXTERN = {".tif", ".tiff", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".zip", ".md"}
+EXTERN = {".tif", ".tiff", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".zip", ".md", ".heic"}
 
 
 def einstellungen() -> QtCore.QSettings:
@@ -143,6 +148,15 @@ class StoffDialog(QtWidgets.QDialog):
         self.nu.setToolTip("Stöchiometrischer Koeffizient in der Reaktionsgleichung")
         self.pubchem = ui.button("Von PubChem …", self._dichte_suchen, "Dichteangaben zu diesem Stoff abrufen")
         self.pubchem.setEnabled(s.cid is not None)
+        self.herkunft = QtWidgets.QLineEdit(s.herkunft, placeholderText="z. B. Sigma-Aldrich, Charge BCCD1234")
+        self.aussehen = QtWidgets.QLineEdit(s.aussehen, placeholderText="z. B. farbloser Feststoff")
+        self.schmelzpunkt = QtWidgets.QLineEdit(s.schmelzpunkt, placeholderText="z. B. 82–84 °C")
+        self.signal = QtWidgets.QComboBox()
+        self.signal.addItems(["", "Achtung", "Gefahr"])
+        self.signal.setCurrentText(s.signal)
+        self.h = QtWidgets.QLineEdit(s.h.replace(" ", ", "), placeholderText="z. B. H225, H314")
+        self.p = QtWidgets.QLineEdit(s.p.replace(" ", ", "), placeholderText="z. B. P210, P280")
+        self.h.setToolTip(s.gefahr_quelle)
         form = QtWidgets.QFormLayout()
         form.addRow("Name", self.name)
         form.addRow("CAS-Nummer", self.cas)
@@ -155,6 +169,16 @@ class StoffDialog(QtWidgets.QDialog):
         form.addRow("gelöst in", self.solvent)
         if in_reaktion:
             form.addRow("Koeffizient ν", self.nu)
+        if s.role == kern.PRODUKT and in_reaktion:
+            form.addRow("Aussehen", self.aussehen)
+            form.addRow("Schmelzpunkt", self.schmelzpunkt)
+        else:
+            form.addRow("Hersteller, Charge", self.herkunft)
+        gefahr = QtWidgets.QHBoxLayout()
+        gefahr.addWidget(self.signal)
+        gefahr.addWidget(self.h, 1)
+        form.addRow("H-Sätze", gefahr)
+        form.addRow("P-Sätze", self.p)
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
@@ -174,7 +198,7 @@ class StoffDialog(QtWidgets.QDialog):
         self.fehler.setVisible(bool(str(text)))
 
     def _zeige_bild(self) -> None:
-        self.bild.setPixmap(strukturbild(self.smiles.text().strip(), 300, 170))
+        self.bild.setPixmap(strukturbild(self.smiles.text().strip(), 280, 130))
         self.bild.setVisible(bool(self.smiles.text().strip()))
 
     def _molmasse(self) -> None:
@@ -188,6 +212,9 @@ class StoffDialog(QtWidgets.QDialog):
         self.formel.setText(m.formula)
         self.m.clear()
         self.stoff.cid = None  # gehört zur alten Struktur
+        for feld in (self.h, self.p):
+            feld.clear()
+        self.signal.setCurrentIndex(0)
         self.pubchem.setEnabled(False)
         self._melde("")
         self._zeige_bild()
@@ -262,8 +289,15 @@ class StoffDialog(QtWidgets.QDialog):
             return
         if werte["density"] != s.density and not s.density_source.startswith("PubChem"):
             s.density_source = ""
+        gefahr = dict(signal=self.signal.currentText(), h=gefahren.codes(self.h.text()), p=gefahren.codes(self.p.text(), "P"))
+        if self.h.text().strip() and not gefahr["h"] or self.p.text().strip() and not gefahr["p"]:
+            self._melde("H- und P-Sätze bitte als Kennung eintragen, z. B. H225 oder P210.")
+            return
+        if any(getattr(s, k) != v for k, v in gefahr.items()):  # ganz geleert: beim nächsten Mal neu abrufen
+            gefahr |= dict(piktogramme="", gefahr_quelle="eigene Angabe" if any(gefahr.values()) else "")
         self.stoff = replace(s, name=self.name.text().strip(), cas=self.cas.text().strip(), smiles=smiles, formula=formel,
-                             solvent=self.solvent.text().strip(), **werte)
+                             solvent=self.solvent.text().strip(), herkunft=self.herkunft.text().strip(),
+                             aussehen=self.aussehen.text().strip(), schmelzpunkt=self.schmelzpunkt.text().strip(), **werte, **gefahr)
         self.accept()
 
 
@@ -621,6 +655,14 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         kern.setze_bezug(self.rows, s)
         self._fertig(s)
 
+    def skaliere(self) -> None:
+        faktor, ok = QtWidgets.QInputDialog.getDouble(
+            self, "Ansatz skalieren", "Alle eingetragenen Massen, Volumen und Stoffmengen mal\n(2 = doppelter Ansatz, 0,5 = halber)",
+            2, 0.001, 1000, 3)
+        if ok:
+            kern.skaliere(self.rows, faktor)
+            self._fertig()
+
     def _menue(self, punkt) -> None:
         if (s := self.gewaehlt()) is None:
             return
@@ -700,6 +742,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
                       "" if s.density is None else komma(f"ρ {s.density:g} g/mL"),
                       "" if s.purity is None else komma(f"Gehalt {s.purity:g} %"),
+                      s.herkunft, s.aussehen, f"Smp. {s.schmelzpunkt}" if s.schmelzpunkt else "",
                       f"theoretisch {ansatz.mass_text(o.theo_mass, True)}" if produkt and o.theo_mass is not None else "",
                       "limitierend" if limitierend else ""]
         item = QtWidgets.QTreeWidgetItem(gruppe, texte)
@@ -777,6 +820,11 @@ class Protokoll(QtWidgets.QWidget):
         self.was.setPlaceholderText("Schritt auswählen oder selbst eintippen, z. B. Zutropfen n-BuLi")
         self.temperatur = QtWidgets.QLineEdit(placeholderText="Temperatur, z. B. −78 °C")
         self.temperatur.setMaximumWidth(190)
+        self.wecker = QtWidgets.QLineEdit(placeholderText="Wecker nach …")
+        self.wecker.setToolTip("Freiwillig: 30 min, 1,5 h oder 1 h 30 min. Dann meldet sich das Programm, solange es offen ist; "
+                               "die Zeit läuft bis „Stopp“ weiter.")
+        self.wecker.setMaximumWidth(140)
+        self.wecker.returnPressed.connect(self.start)
         self.was.returnPressed.connect(self.start)
         self.temperatur.returnPressed.connect(self.start)
         self.tabelle = QtWidgets.QTableWidget(0, 6)
@@ -787,14 +835,21 @@ class Protokoll(QtWidgets.QWidget):
         self.tabelle.itemChanged.connect(self._eingabe)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(zeile(self.auswahl, self.temperatur, ui.button("Timer starten", self.start, primary=True)))
+        lay.addLayout(zeile(self.auswahl, self.temperatur, self.wecker, ui.button("Timer starten", self.start, primary=True)))
         lay.addWidget(self.tabelle)
         self.uhr = QtCore.QTimer(self, interval=1000)
         self.uhr.timeout.connect(self._tick)
         self.uhr.start()
 
     def start(self) -> None:
-        self.schritte.append(Schritt(self.was.text().strip() or "Schritt", self.temperatur.text().strip(), kern.jetzt()))
+        try:
+            soll = kern.lies_dauer(self.wecker.text())
+        except ValueError as e:
+            self.meldung.emit(str(e))
+            return
+        self.meldung.emit("")
+        self.wecker.clear()
+        self.schritte.append(Schritt(self.was.text().strip() or "Schritt", self.temperatur.text().strip(), kern.jetzt(), soll=soll))
         self.auswahl.setCurrentIndex(-1)
         self.was.clear()
         self.temperatur.clear()
@@ -822,10 +877,10 @@ class Protokoll(QtWidgets.QWidget):
         t = self.tabelle
         t.blockSignals(True)
         t.setRowCount(len(self.schritte))
-        for c, b in ((1, 110), (2, 135), (3, 135), (4, 80), (5, 110)):  # hier, weil style.sheet leere Tabellen neu misst
+        for c, b in ((1, 110), (2, 135), (3, 135), (4, 150), (5, 110)):  # hier, weil style.sheet leere Tabellen neu misst
             t.setColumnWidth(c, b)
         for i, s in enumerate(self.schritte):
-            for c, text in enumerate((s.text, s.temperatur, bericht.zeitpunkt(s.start), bericht.zeitpunkt(s.ende), s.dauer())):
+            for c, text in enumerate((s.text, s.temperatur, bericht.zeitpunkt(s.start), bericht.zeitpunkt(s.ende), self._dauer(s))):
                 item = QtWidgets.QTableWidgetItem(text)
                 if c == 4 or c == 3 and not s.ende:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -847,11 +902,15 @@ class Protokoll(QtWidgets.QWidget):
         t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(self.schritte) + 4)
         t.setVisible(bool(self.schritte))
 
+    @staticmethod
+    def _dauer(s: Schritt) -> str:
+        return s.dauer() + (f" von {kern.uhr(s.soll)}" if s.soll and not s.ende else "")
+
     def _tick(self) -> None:
         self.tabelle.blockSignals(True)
         for i, s in enumerate(self.schritte):
             if s.start and not s.ende and (item := self.tabelle.item(i, 4)):
-                item.setText(s.dauer())
+                item.setText(self._dauer(s))
         self.tabelle.blockSignals(False)
 
     def _eingabe(self, item) -> None:
@@ -874,9 +933,85 @@ class Protokoll(QtWidgets.QWidget):
         self._fertig()
 
 
+# ------------------------------------------------------------------ Dünnschichtchromatographie
+class DCListe(QtWidgets.QWidget):
+    geaendert = QtCore.Signal()
+    FELDER = ("zeit", "laufmittel", "detektion", "rf", "ergebnis")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.eintraege: list[kern.DC] = []
+        self.tabelle = QtWidgets.QTableWidget(0, 6)
+        self.tabelle.setHorizontalHeaderLabels(["Zeitpunkt", "Laufmittel", "Detektion", "Rf-Werte", "Ergebnis", ""])
+        self.tabelle.verticalHeader().hide()
+        self.tabelle.horizontalHeader().setSectionResizeMode(4, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        self.tabelle.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tabelle.itemChanged.connect(self._eingabe)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        knopf = zeile(ui.button("DC eintragen", self.neu))
+        knopf.addWidget(ui.muted("Zum Ausfüllen in die Felder doppelklicken. Fotos der Platte kommen unten zur Analytik."), 1)
+        lay.addLayout(knopf)
+        lay.addWidget(self.tabelle)
+
+    def neu(self) -> None:
+        alt = self.eintraege[-1] if self.eintraege else kern.DC()  # meist dasselbe System wie zuvor
+        self.eintraege.append(kern.DC(kern.jetzt(), alt.laufmittel, alt.detektion))
+        self.geaendert.emit()
+        self.zeige()
+        self.tabelle.editItem(self.tabelle.item(len(self.eintraege) - 1, 3 if alt.laufmittel else 1))
+
+    def _eingabe(self, item) -> None:
+        setattr(self.eintraege[item.row()], self.FELDER[item.column()], item.text().strip())
+        self.geaendert.emit()
+
+    def _entferne(self, d: kern.DC) -> None:
+        if QtWidgets.QMessageBox.question(self, "DC entfernen", "Diesen DC-Eintrag endgültig entfernen?"
+                                          ) == QtWidgets.QMessageBox.StandardButton.Yes:
+            self.eintraege[:] = [x for x in self.eintraege if x is not d]
+            self.geaendert.emit()
+            QtCore.QTimer.singleShot(0, self, self.zeige)
+
+    def zeige(self) -> None:
+        t = self.tabelle
+        t.blockSignals(True)
+        t.setRowCount(len(self.eintraege))
+        for c, b in ((0, 135), (1, 200), (2, 120), (3, 170), (5, 110)):
+            t.setColumnWidth(c, b)
+        for i, d in enumerate(self.eintraege):
+            for c, text in enumerate((bericht.zeitpunkt(d.zeit), d.laufmittel, d.detektion, d.rf, d.ergebnis)):
+                item = QtWidgets.QTableWidgetItem(text)
+                item.setToolTip(text or ("", "z. B. Cyclohexan/EtOAc 4:1", "z. B. UV 254 nm, KMnO₄",
+                                         "z. B. Edukt 0,60; Produkt 0,35", "z. B. Umsatz vollständig")[c])
+                if c == 0:
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                t.setItem(i, c, item)
+            t.setCellWidget(i, 5, ui.button("Entfernen", lambda d=d: self._entferne(d)))
+            t.setRowHeight(i, 40)
+        t.blockSignals(False)
+        t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(self.eintraege) + 4)
+        t.setVisible(bool(self.eintraege))
+
+
+class Freitext(QtWidgets.QPlainTextEdit):
+    """Ein eingefügtes Bild geht zu den Fotos, statt still verloren zu gehen."""
+    bild = QtCore.Signal()
+
+    def canInsertFromMimeData(self, daten) -> bool:
+        return daten.hasImage() or super().canInsertFromMimeData(daten)
+
+    def insertFromMimeData(self, daten) -> None:
+        if daten.hasImage() and not daten.hasText():
+            self.bild.emit()
+        else:
+            super().insertFromMimeData(daten)
+
+
 # ------------------------------------------------------------------ Analytik
 class Analytik(QtWidgets.QWidget):
     abgelegt = QtCore.Signal(list)
+    einfuegen = QtCore.Signal()
+    KLEIN = QtCore.QSize(170, 128)
 
     def __init__(self) -> None:
         super().__init__()
@@ -891,11 +1026,26 @@ class Analytik(QtWidgets.QWidget):
         kopf.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        self.bilder = QtWidgets.QListWidget(objectName="bilder", viewMode=QtWidgets.QListView.ViewMode.IconMode, iconSize=self.KLEIN,
+                                            gridSize=self.KLEIN + QtCore.QSize(14, 34), movement=QtWidgets.QListView.Movement.Static,
+                                            resizeMode=QtWidgets.QListView.ResizeMode.Adjust, verticalScrollBarPolicy=Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.bilder.setAcceptDrops(False)
         knoepfe = zeile(ui.button("Datei hinzufügen …", self._dateien),
-                        ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"))
-        knoepfe.addWidget(ui.muted("NMR, IR, MS, PDF … hier ablegen. Die Dateien werden in das Journal kopiert."), 1)
+                        ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"),
+                        ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"))
+        knoepfe.addWidget(ui.muted("NMR, IR, MS, PDF, Fotos … hier ablegen. Die Dateien werden in das Journal kopiert."), 1)
         lay.addLayout(knoepfe)
         lay.addWidget(self.tabelle)
+        lay.addWidget(self.bilder)
+
+    def resizeEvent(self, _) -> None:
+        self.passe_an()
+
+    def passe_an(self) -> None:
+        """Höhe der Fotoreihe: so viele Zeilen, wie bei dieser Breite nötig sind."""
+        g, n = self.bilder.gridSize(), self.bilder.count()
+        self.bilder.setFixedHeight(-(-n // max(1, (self.width() - 4) // g.width())) * g.height() + 4)
+        self.bilder.setVisible(bool(n))
 
     def _dateien(self) -> None:
         if pfade := QtWidgets.QFileDialog.getOpenFileNames(self, "Messdaten hinzufügen")[0]:
@@ -1065,6 +1215,55 @@ class DuplizierDialog(QtWidgets.QDialog):
 
 
 # ------------------------------------------------------------------ Hauptfenster
+class StandDialog(QtWidgets.QDialog):
+    """Frühere Stände einer Reaktion ansehen und zurückholen."""
+
+    def __init__(self, parent, staende: list[Path]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Frühere Stände")
+        self.staende = staende
+        self.liste = QtWidgets.QListWidget()
+        self.liste.setMaximumWidth(170)
+        self.liste.addItems([f"{kern.stand_zeit(p):%d.%m.%Y %H:%M}" for p in staende])
+        self.vorschau = QtWidgets.QTextBrowser()
+        self.liste.currentRowChanged.connect(self._zeige)
+        box = QtWidgets.QDialogButtonBox()
+        self.knopf = box.addButton("Diesen Stand zurückholen", box.ButtonRole.AcceptRole)
+        box.addButton("Schließen", box.ButtonRole.RejectRole)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(ui.muted("Während du arbeitest, wird etwa alle 30 Minuten ein Stand aufgehoben. Beim Zurückholen bleibt "
+                               "auch der jetzige Stand in dieser Liste. Messdaten sind davon nicht betroffen."))
+        lay.addLayout(zeile(self.liste, self.vorschau))
+        lay.addWidget(box)
+        self.resize(820, 560)
+        self.liste.setCurrentRow(0)
+
+    @property
+    def stand(self) -> Path:
+        return self.staende[self.liste.currentRow()]
+
+    def _zeige(self, _) -> None:
+        try:
+            e = Experiment.from_dict(json.loads(self.stand.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, AttributeError) as err:
+            self.vorschau.setPlainText(f"Nicht lesbar: {err}")
+            self.knopf.setEnabled(False)
+            return
+        self.knopf.setEnabled(True)
+        teile = []
+        for art, *args in bericht.bloecke(e, []):
+            if art in ("titel", "kopf"):
+                teile.append(f"<h3>{html.escape(args[0])}</h3>")
+            elif art == "text":
+                teile.append("<p>" + html.escape(args[0]).replace("\n", "<br>") + "</p>")
+            elif art == "tabelle":
+                teile.append("<table cellpadding=3>" + "".join("<tr>" + "".join(f"<td>{html.escape(z)}</td>" for z in zl) + "</tr>"
+                                                               for zl in args[0]) + "</table>")
+        self.vorschau.setHtml("".join(teile))
+
+
 class Hauptfenster(QtWidgets.QMainWindow):
     def __init__(self, ordner: Path) -> None:
         super().__init__()
@@ -1077,6 +1276,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._molekuele_ungespeichert = False
         self._backup_laeuft = False
         self._sperre: QtCore.QLockFile | None = None
+        self._gefahren_laufen: set[int] = set()
+        self._gemeldet: set[tuple] = set()  # Schritte, deren Wecker schon geklingelt hat
 
         # links
         self.suche = QtWidgets.QLineEdit(placeholderText="Suchen", clearButtonEnabled=True)
@@ -1112,11 +1313,27 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.zeit = QtWidgets.QLineEdit(placeholderText="z. B. 2 h")
         self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.protokoll = Protokoll()
-        self.text = QtWidgets.QPlainTextEdit(placeholderText="Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …")
+        self.gefahren = QtWidgets.QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText,
+                                         textInteractionFlags=Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.sicherheit = QtWidgets.QLineEdit(placeholderText="Schutzmaßnahmen und Entsorgung, z. B. Abzug, Schutzgas; Quench mit iPrOH")
+        self.dc = DCListe()
+        self.text = Freitext(placeholderText="Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …")
         self.text.setMinimumHeight(220)
         self.analytik = Analytik()
         self.literatur = Literaturliste()
-        abschnitt = lambda t: QtWidgets.QLabel(t, objectName="abschnitt")  # noqa: E731
+        sprung = QtWidgets.QWidget(objectName="sprung")
+        spruenge = QtWidgets.QHBoxLayout(sprung)
+        spruenge.setContentsMargins(12, 2, 12, 2)
+
+        def abschnitt(titel: str, kurz: str = "") -> QtWidgets.QLabel:
+            """Überschrift; dazu ein Eintrag in der Sprungleiste."""
+            label = QtWidgets.QLabel(titel, objectName="abschnitt")
+            knopf = ui.button(kurz or titel, lambda: seite.verticalScrollBar().setValue(label.y() - 4))
+            knopf.setObjectName("sprungziel")
+            spruenge.addWidget(knopf)
+            return label
+
+        seite = QtWidgets.QScrollArea(objectName="seite", widgetResizable=True)
         blatt = QtWidgets.QWidget(objectName="blatt")
         lay = QtWidgets.QVBoxLayout(blatt)
         lay.setContentsMargins(20, 8, 20, 20)
@@ -1124,15 +1341,21 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.info)
         lay.addWidget(self.schema)
         lay.addLayout(ui.row(QtWidgets.QLabel("Temperatur"), self.temperatur, QtWidgets.QLabel("Zeit"), self.zeit))
-        lay.addWidget(abschnitt("Stoffe und Mengen"))
+        lay.addWidget(abschnitt("Stoffe und Mengen", "Stoffe"))
         lay.addWidget(ui.muted("Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. Fett steht, was du eingetragen "
                                "hast, der Rest wird berechnet."))
         lay.addWidget(self.tabelle)
         lay.addLayout(ui.row(ui.button("Bearbeiten …", self.tabelle.bearbeite, "Dichte, Gehalt oder Lösung (z. B. 2,5 M in Hexan)"),
                              ui.button("Als 1 Äq. festlegen", self.tabelle.bezug, "Nach diesem Stoff richten sich alle Äquivalente"),
+                             ui.button("Skalieren …", self.tabelle.skaliere, "Ganzen Ansatz vergrößern oder verkleinern"),
                              ui.button("Entfernen", self.tabelle.entferne), self.warnung, stretch_last=True))
+        lay.addWidget(abschnitt("Sicherheit"))
+        lay.addWidget(self.gefahren)
+        lay.addWidget(self.sicherheit)
         lay.addWidget(abschnitt("Protokoll"))
         lay.addWidget(self.protokoll)
+        lay.addWidget(abschnitt("Dünnschichtchromatographie", "DC"))
+        lay.addWidget(self.dc)
         lay.addWidget(abschnitt("Durchführung"))
         lay.addWidget(self.text)
         lay.addWidget(abschnitt("Analytik"))
@@ -1140,7 +1363,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(abschnitt("Literatur"))
         lay.addWidget(self.literatur)
         lay.addStretch(1)
-        seite = QtWidgets.QScrollArea(objectName="seite", widgetResizable=True)
+        spruenge.addStretch(1)
         seite.setWidget(blatt)
         leer = QtWidgets.QLabel("Keine Reaktion geöffnet.\nLinks ein Projekt anlegen und mit „+“ Unterprojekte und Reaktionen einfügen.",
                                 objectName="dropTitle", alignment=Qt.AlignmentFlag.AlignCenter)
@@ -1160,8 +1383,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(kopf)
+        lay.addWidget(sprung)
         lay.addWidget(self.hinweis)
         lay.addWidget(self.seiten, 1)
+        self.seiten.currentChanged.connect(lambda i: sprung.setVisible(i == 1))
+        sprung.hide()
 
         teiler = QtWidgets.QSplitter()
         teiler.addWidget(links)
@@ -1173,7 +1399,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         self.speicheruhr = QtCore.QTimer(self, singleShot=True, interval=800)
         self.speicheruhr.timeout.connect(self.speichere)
-        for feld in (self.titel, self.temperatur, self.zeit):
+        for feld in (self.titel, self.temperatur, self.zeit, self.sicherheit):
             feld.textChanged.connect(self._geaendert)
         self.text.textChanged.connect(self._geaendert)
         self.status.currentIndexChanged.connect(self._geaendert)
@@ -1182,6 +1408,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
             teil.meldung.connect(self.melde)
         self.analytik.tabelle.itemChanged.connect(self._bezeichnung)
         self.analytik.abgelegt.connect(self.haenge_an)
+        self.analytik.einfuegen.connect(self.fuege_bild_ein)
+        self.text.bild.connect(self.fuege_bild_ein)
+        self.analytik.bilder.itemClicked.connect(lambda item: self.oeffne_datei(item.data(Qt.ItemDataRole.UserRole)))
+        self.dc.geaendert.connect(self._geaendert)
+        self.protokoll.uhr.timeout.connect(self._klingle)
         self.literatur.geaendert.connect(self._geaendert)
         self.literatur.hinzu.connect(self._neue_literatur)
         self.fetch = fetch_text
@@ -1195,7 +1426,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _menue(self) -> QtWidgets.QMenu:
         m = QtWidgets.QMenu(self)
         self.braucht_e = [m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
-                          m.addAction("Bericht als Markdown …", lambda: self.exportiere("md"))]
+                          m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
+                          m.addAction("Frühere Stände …", self.zeige_staende)]
         m.addSeparator()
         m.addAction("Backup jetzt erstellen", self.backup)
         m.addAction("Backup-Ordner (Cloud) wählen …", self.waehle_backup)
@@ -1245,7 +1477,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         j, begriff = self.journal, self.suche.text().strip().lower()
         zu = set(einstellungen().value("zugeklappt", "").split())
         treffer = [e for e in j.experimente.values() if begriff in " ".join(
-            (e.id, e.name, e.text, *(r.name for r in e.rows), *(p.name for p in j.pfad(e.projekt)))).lower()]
+            (e.id, e.name, e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
+             *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)), *(p.name for p in j.pfad(e.projekt)))).lower()]
         sichtbar = {p.id for e in treffer for p in j.pfad(e.projekt)} if begriff else {p.id for p in j.projekte}
         baum = self.liste
         baum.blockSignals(True)
@@ -1430,6 +1663,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.temperatur.setText(e.temperatur)
             self.zeit.setText(e.zeit)
             self.text.setPlainText(e.text)
+            self.sicherheit.setText(e.sicherheit)
+            self.dc.eintraege = e.dc
+            self.dc.zeige()
             self.tabelle.rows = e.rows
             self.tabelle.zeige()
             self.protokoll.schritte = e.schritte
@@ -1438,8 +1674,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.literatur.eintraege = e.literatur
             self.literatur.zeige()
             self._zeige_schema()
+            self._lade_gefahren()
         else:
             self.protokoll.schritte = []
+            self.dc.eintraege = []
         self._laedt = False
 
     def _zeige_info(self) -> None:
@@ -1474,6 +1712,55 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.schema.zeige(self.e)
         self.warnung.setText(" ".join(kern.rechne(self.e.rows).warnings) if any(r.value for r in self.e.rows) else "")
 
+    # -------------------------------------------------------------- Sicherheit
+    def _zeige_gefahren(self) -> None:
+        zeilen, farbe = [], {"Gefahr": "#9f2f2d", "Achtung": "#8a5a00"}
+        for s in self.e.rows:
+            if s.h or s.signal or s.p:
+                saetze = " ".join(gefahren.wortlaut(h) or h for h in s.h.split())
+                rechts = (f"<b style='color:{farbe.get(s.signal, style.TEXT)}'>{s.signal}</b> {html.escape(s.h.replace(' ', ', '))}<br>"
+                          f"<span style='color:{style.MUTED}'>{html.escape(saetze)}</span>")
+            else:
+                grund = ("wird bei PubChem abgerufen …" if s.cid in self._gefahren_laufen else
+                         "PubChem nennt keine Einstufung. H-Sätze aus dem Sicherheitsdatenblatt per Doppelklick auf den Stoffnamen eintragen" if s.gefahr_quelle else
+                         "PubChem war nicht erreichbar, nächster Versuch beim Öffnen der Reaktion" if s.cid else
+                         "keine Angaben, H-Sätze lassen sich per Doppelklick auf den Stoffnamen eintragen")
+                kopf = "" if s.cid in self._gefahren_laufen else f"<b style='color:{farbe['Achtung']}'>Ungeklärt</b> "
+                rechts = f"{kopf}<span style='color:{style.MUTED}'>{grund}</span>"
+            zeilen.append(f"<tr><td width='34%'>{html.escape(umbrechbar(ansatz.label(s)))}</td><td>{rechts}</td></tr>")
+        self.gefahren.setText(
+            f"<table width='100%' cellpadding='4'>{''.join(zeilen)}</table><span style='color:{style.MUTED}'>"
+            "Angaben gelten für den reinen Stoff, nicht für die Lösung. Maßgeblich ist das Sicherheitsdatenblatt des Herstellers.</span>"
+            if zeilen else f"<span style='color:{style.MUTED}'>Die Gefahrenhinweise erscheinen, sobald Stoffe eingetragen sind.</span>")
+
+    def _lade_gefahren(self) -> None:
+        """Für Stoffe mit PubChem-Nummer von selbst; gesendet wird nur die Nummer."""
+        e, fetch = self.e, self.fetch
+        cids = {s.cid for s in e.rows if s.cid and not s.gefahr_quelle} - self._gefahren_laufen
+        self._gefahren_laufen |= cids
+        for cid in cids:
+            ui.background(self, lambda cid=cid: gefahren.hole(cid, fetch), lambda r, cid=cid: self._gefahren_da(e, cid, r))
+        self._zeige_gefahren()
+
+    def _gefahren_da(self, e: Experiment, cid: int, ergebnis) -> None:
+        self._gefahren_laufen.discard(cid)
+        if isinstance(ergebnis, Exception):
+            if self.e:
+                self._zeige_gefahren()
+            return
+        e = self.journal.experimente.get(e.id)  # inzwischen vielleicht ein früherer Stand oder gelöscht
+        offen = [s for s in (*(e.rows if e else ()), *(self.e.rows if self.e else ()), *self.journal.molekuele)
+                 if s.cid == cid and not s.gefahr_quelle]
+        for s in offen:
+            for feld, wert in ergebnis.items():
+                setattr(s, feld, wert)
+        self._molekuele_ungespeichert |= any(s is m for s in offen for m in self.journal.molekuele)
+        if e and e is not self.e:
+            self.journal.speichere(e)
+        if self.e:
+            self._geaendert()
+            self._zeige_gefahren()
+
     def _neuer_stoff(self, rolle: str) -> None:
         d = NeuDialog(self, rolle, self.journal.molekuele)
         if d.exec():
@@ -1482,11 +1769,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _merke_stoff(self, s: Stoff) -> None:
         """Für das nächste Mal vorschlagen, samt Dichte und Lösung, ohne die Mengen dieses Ansatzes."""
-        s = replace(s, given="", value=None, ref=False, nu=1.0, role=kern.EDUKT)
+        s = replace(s, given="", value=None, ref=False, nu=1.0, role=kern.EDUKT, aussehen="", schmelzpunkt="")
         gleich = lambda x: (x.name, x.smiles, x.formula, x.conc, x.solvent) == (s.name, s.smiles, s.formula, s.conc, s.solvent)  # noqa: E731
         self.journal.molekuele = [s, *(x for x in self.journal.molekuele if not gleich(x))]
         self._molekuele_ungespeichert = True
         self._merke()
+        self._lade_gefahren()
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:
@@ -1494,8 +1782,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
         e = self.e
         e.name, e.status, e.text = self.titel.text().strip(), self.status.currentText(), self.text.toPlainText()
         e.temperatur, e.zeit = self.temperatur.text().strip(), self.zeit.text().strip()
-        if self.sender() is not self.text:
+        e.sicherheit = self.sicherheit.text().strip()
+        if self.sender() not in (self.text, self.sicherheit, self.dc):
             self._zeige_schema()
+        if self.sender() is self.tabelle:
+            self._zeige_gefahren()
         if item := self._eintrag(e):
             self._beschrifte(item, e)
         self._ungespeichert = True
@@ -1548,6 +1839,29 @@ class Hauptfenster(QtWidgets.QMainWindow):
         t.blockSignals(False)
         t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(dateien) + 4)
         t.setVisible(bool(dateien))
+        streifen = self.analytik.bilder
+        streifen.clear()
+        for p in dateien:
+            if p.suffix.lower() in bericht.BILDER and not (bild := bericht.lade_bild(p, 340, 256)).isNull():
+                titel = self.e.analysen.get(p.name) or p.stem
+                pixmap = QtGui.QPixmap.fromImage(bild)
+                pixmap.setDevicePixelRatio(2)
+                item = QtWidgets.QListWidgetItem(QtGui.QIcon(pixmap), titel, streifen)
+                item.setData(Qt.ItemDataRole.UserRole, p)
+                item.setToolTip(f"{titel} – Klick zeigt das Foto groß")
+        self.analytik.passe_an()
+
+    def fuege_bild_ein(self) -> None:
+        bild = QtWidgets.QApplication.clipboard().image()
+        if bild.isNull():
+            self.melde("In der Zwischenablage ist kein Bild. Fotos lassen sich auch als Datei in das Feld „Analytik“ ziehen.")
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            datei = Path(tmp) / f"Bild {datetime.now():%Y-%m-%d %H%M%S}.png"
+            if not bild.save(str(datei), "PNG"):
+                self.melde("Das Bild ließ sich nicht speichern.")
+                return
+            self.haenge_an([datei])
 
     def haenge_an(self, pfade: list[Path]) -> None:
         fehler = []
@@ -1565,6 +1879,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if item.column() == 1:
             self.e.analysen[item.data(Qt.ItemDataRole.UserRole)] = item.text().strip()
             self._geaendert()
+            streifen = self.analytik.bilder
+            for foto in (streifen.item(i) for i in range(streifen.count())):
+                pfad = foto.data(Qt.ItemDataRole.UserRole)
+                foto.setText(self.e.analysen.get(pfad.name) or pfad.stem)
 
     def _entferne_datei(self, p: Path) -> None:
         if QtWidgets.QMessageBox.question(self, "Messung entfernen", f"„{p.name}“ in den Papierkorb des Journals verschieben?"
@@ -1595,6 +1913,43 @@ class Hauptfenster(QtWidgets.QMainWindow):
         ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.messung.schliesse()
             self.seiten.setCurrentIndex(1)
+
+    # -------------------------------------------------------------- Wecker
+    def _klingle(self) -> None:
+        """Wecker aller Reaktionen, auch der gerade nicht geöffneten."""
+        neu = [(e, s) for e in self.journal.experimente.values() for s in e.schritte
+               if s.soll and (e.id, s.start) not in self._gemeldet and s.abgelaufen()]
+        if not neu:
+            return
+        self._gemeldet |= {(e.id, s.start) for e, s in neu}
+        text = "\n".join(f"{s.text} ({kern.uhr(s.soll)}) – {e.name or 'Ohne Namen'}, {e.id}" for e, s in neu)
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, "Zeit abgelaufen", text, parent=self)
+        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        box.setWindowModality(Qt.WindowModality.NonModal)
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        box.show()
+        QtWidgets.QApplication.alert(self)
+        for ms in range(0, 6000, 1000):
+            QtCore.QTimer.singleShot(ms, box, QtWidgets.QApplication.beep)
+
+    # -------------------------------------------------------------- frühere Stände
+    def zeige_staende(self) -> None:
+        if not self.speichere():
+            return
+        staende = self.journal.staende(self.e)
+        if not staende:
+            self.melde("Zu dieser Reaktion gibt es noch keinen früheren Stand.")
+            return
+        d = StandDialog(self, staende)
+        if not d.exec():
+            return
+        try:
+            self.e = self.journal.stelle_stand_her(self.e, d.stand)
+        except (OSError, ValueError, TypeError) as err:
+            melde(self, f"Zurückholen hat nicht geklappt:\n{err}")
+            return
+        self._zeige_liste()
+        self._zeige()
 
     # -------------------------------------------------------------- Bericht
     def exportiere(self, endung: str) -> None:

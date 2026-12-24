@@ -1,7 +1,7 @@
 """Datenmodell und Ablage des Journals (ohne Oberfläche). Gerechnet wird mit ``peakwerk.ansatz``.
 
 Ablage: ``<Journal>/molekuele.json``, ``<Journal>/projekte.json`` (Ordnerbaum), ``<Journal>/Experimente/LJ-001/reaktion.json`` und daneben ``Daten/`` mit den
-Messdateien und ``Auswertung/`` mit Peaks, Integralen usw. Gelöschtes wandert nach ``<Journal>/Papierkorb``."""
+Messdateien, ``Auswertung/`` mit Peaks, Integralen usw. und ``Verlauf/`` mit früheren Ständen. Gelöschtes wandert nach ``<Journal>/Papierkorb``."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import shutil
 import uuid
 import zipfile
 from dataclasses import asdict, dataclass, field, fields, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from peakwerk import ansatz
@@ -34,6 +34,14 @@ class Stoff(ansatz.Row):
     cas: str = ""
     solvent: str = ""
     ref: bool = False  # Bezug (1,00 Äq.)
+    herkunft: str = ""  # Hersteller, Charge
+    aussehen: str = ""  # Produkt
+    schmelzpunkt: str = ""  # Produkt
+    signal: str = ""  # „Gefahr“, „Achtung“ oder leer
+    piktogramme: str = ""  # „GHS02 GHS07“
+    h: str = ""  # „H225 H319“
+    p: str = ""
+    gefahr_quelle: str = ""  # leer = noch nicht abgerufen
 
 
 def loesung(s: Stoff) -> str:
@@ -90,6 +98,13 @@ def _ersatzbezug(rows: list[Stoff], weg: Stoff) -> None:
         setze_bezug(rows, next((r for r in rows if r is not weg and r.role == EDUKT), None))
 
 
+def skaliere(rows: list[Stoff], faktor: float) -> None:
+    """Alle eingetragenen Mengen mal ``faktor``; Äquivalente und die isolierte Ausbeute bleiben."""
+    for r in rows:
+        if r.role != PRODUKT and r.value is not None and r.given not in ("eq", "molpct"):
+            r.value = float(f"{r.value * faktor:.10g}")
+
+
 def entferne(rows: list[Stoff], s: Stoff) -> None:
     _ersatzbezug(rows, s)
     rows[:] = [r for r in rows if r is not s]
@@ -132,13 +147,45 @@ class Schritt:
     temperatur: str = ""
     start: str = ""  # leer = noch nicht begonnen (aus einer duplizierten Reaktion)
     ende: str = ""  # leer = läuft noch
+    soll: int = 0  # Wecker nach so vielen Sekunden, 0 = keiner
 
     def dauer(self) -> str:
         if not self.start:
             return ""
         ende = datetime.fromisoformat(self.ende) if self.ende else datetime.now().astimezone()
-        s = max(0, int((ende - datetime.fromisoformat(self.start)).total_seconds()))
-        return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+        return uhr(max(0, int((ende - datetime.fromisoformat(self.start)).total_seconds())))
+
+    def abgelaufen(self) -> bool:
+        return bool(self.soll and self.start and not self.ende
+                    and datetime.now().astimezone() - datetime.fromisoformat(self.start) >= timedelta(seconds=self.soll))
+
+
+def uhr(s: int) -> str:
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+def lies_dauer(text: str) -> int:
+    """„30 min“, „1,5 h“, „1 h 30 min“, „1:30“ (h:min) → Sekunden; eine bloße Zahl sind Minuten, leer ist 0."""
+    t = text.strip().lower().replace(",", ".")
+    if m := re.fullmatch(r"(\d+):(\d\d)", t):
+        return int(m[1]) * 3600 + int(m[2]) * 60
+    if re.fullmatch(r"[\d.]+", t):
+        t += "min"
+    faktor = {"s": 1, "sek": 1, "min": 60, "h": 3600, "std": 3600, "d": 86400}
+    teil = r"(\d+(?:\.\d+)?)\s*(sek|s|min|h|std|d)\b\.?\s*"
+    if t and not re.fullmatch(f"(?:{teil})+", t):
+        raise ValueError(f"Dauer nicht lesbar: „{text}“ (Beispiele: 30 min, 1,5 h, 1 h 30 min)")
+    return round(sum(float(z) * faktor[e] for z, e in re.findall(teil, t)))
+
+
+@dataclass
+class DC:
+    """Dünnschichtchromatogramm; Fotos liegen bei den Messdaten."""
+    zeit: str = ""
+    laufmittel: str = ""
+    detektion: str = ""
+    rf: str = ""
+    ergebnis: str = ""
 
 
 @dataclass
@@ -201,6 +248,8 @@ class Experiment:
     analysen: dict[str, str] = field(default_factory=dict)  # Dateiname in Daten/ → Bezeichnung
     projekt: str = ""  # Kennung des Projekts, leer = ohne
     literatur: list[Literatur] = field(default_factory=list)
+    dc: list[DC] = field(default_factory=list)
+    sicherheit: str = ""  # Schutzmaßnahmen, Entsorgung
 
     @classmethod
     def from_dict(cls, d: dict) -> "Experiment":
@@ -208,6 +257,7 @@ class Experiment:
         e.rows = [Stoff.from_dict(r) for r in e.rows]
         e.schritte = [Schritt(**_bekannt(Schritt, s)) for s in e.schritte]
         e.literatur = [Literatur(**_bekannt(Literatur, x)) for x in e.literatur]
+        e.dc = [DC(**_bekannt(DC, x)) for x in e.dc]
         return e
 
     def schema(self) -> str:
@@ -216,6 +266,10 @@ class Experiment:
 
 
 # ------------------------------------------------------------------ Ablage
+def stand_zeit(p: Path) -> datetime:
+    return datetime.strptime(p.stem, "%Y%m%d-%H%M%S")
+
+
 NMR_AUSWERTUNG = "NMR gemeinsam.aprog"  # eine Auswertung für alle NMR-Spektren einer Reaktion
 
 
@@ -294,14 +348,46 @@ class Journal:
         Durchführung und Literatur. Ausbeute, Zeiten und Messdaten gehören zum alten Ansatz und kommen nie mit."""
         rows = [replace(r) if alles and r.role != PRODUKT else replace(r, given="", value=None) for r in e.rows]
         for r in rows:
+            if r.role == PRODUKT:
+                r.aussehen = r.schmelzpunkt = r.herkunft = ""
             if r.role == EDUKT and not r.ref and r.value is None:
                 r.given, r.value = "eq", 1.0
-        weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur) for s in e.schritte],
+        weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur, soll=s.soll) for s in e.schritte],
                         literatur=[replace(x) for x in e.literatur]) if alles else {}
-        return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, **weiteres)
+        return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, sicherheit=e.sicherheit, **weiteres)
 
     def speichere(self, e: Experiment) -> None:
+        self._merke_stand(e)
         write_text(self._basis / e.id / "reaktion.json", json.dumps(asdict(e), ensure_ascii=False, indent=1))
+
+    # -------------------------------------------------------------- frühere Stände
+    def staende(self, e: Experiment) -> list[Path]:
+        """Frühere Stände, neuester zuerst; der Dateiname ist der Zeitpunkt des Standes."""
+        return sorted((self._basis / e.id / "Verlauf").glob("*.json"), reverse=True)
+
+    def _merke_stand(self, e: Experiment, immer: bool = False) -> None:
+        """Vor dem Überschreiben den alten Stand aufheben, höchstens alle 30 Minuten."""
+        datei = self._basis / e.id / "reaktion.json"
+        letzte = next(iter(self.staende(e)), None)
+        if not datei.exists() or not immer and letzte and datetime.now() - stand_zeit(letzte) < timedelta(minutes=30):
+            return
+        try:
+            letzte_zeit = datetime.fromtimestamp(datei.stat().st_mtime)
+            ziel = datei.parent / "Verlauf" / f"{letzte_zeit:%Y%m%d-%H%M%S}.json"
+            ziel.parent.mkdir(exist_ok=True)
+            shutil.copy2(datei, ziel)
+        except OSError:
+            if immer:
+                raise  # sonst geht Speichern vor: nächster Versuch beim nächsten Mal
+
+    def stelle_stand_her(self, e: Experiment, stand: Path) -> Experiment:
+        """Der jetzige Stand wird vorher selbst aufgehoben. Projekt und Messdaten bleiben, wie sie sind."""
+        neu = Experiment.from_dict(json.loads(stand.read_text(encoding="utf-8")))
+        neu.id, neu.projekt, neu.analysen = e.id, e.projekt, {**neu.analysen, **e.analysen}
+        self._merke_stand(e, immer=True)
+        self.speichere(neu)
+        self.experimente[e.id] = neu
+        return neu
 
     def speichere_molekuele(self) -> None:
         self._schreibe("molekuele.json", self.molekuele)

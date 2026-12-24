@@ -182,3 +182,20 @@ def test_strukturen_schwarz(app):
     bild = fenster.strukturbild("O=C(O)c1ccc(Br)cc1N", 200, 120).toImage()
     farben = {bild.pixelColor(x, y).getRgb()[:3] for x in range(bild.width()) for y in range(bild.height())}
     assert len(farben) > 1 and all(max(f) - min(f) < 8 for f in farben)
+
+
+def test_abruf_wiederholt_nur_bei_ueberlastung(monkeypatch):
+    antworten = [ConnectionError("HTTP 503"), ConnectionError("HTTP 503"), "ok", ConnectionError("kein Netz")]
+
+    def abruf(url):
+        a = antworten.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(fenster.lookup, "fetch_text", abruf)
+    monkeypatch.setattr(fenster.time, "sleep", lambda s: None)
+    assert fenster.fetch_text("x") == "ok"
+    with pytest.raises(ConnectionError):
+        fenster.fetch_text("x")
+    assert not antworten

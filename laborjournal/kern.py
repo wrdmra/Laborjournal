@@ -23,10 +23,11 @@ from peakwerk.fileio import write_text
 from peakwerk.mol import core as mol
 
 from . import schema, sprache
+from .sprache import merke, t
 
-GRUPPEN = {EDUKT: "Edukte", REAGENZ: "Reagenzien", KATALYSATOR: "Katalysatoren", LOESUNGSMITTEL: "Lösungsmittel",
-           PRODUKT: "Produkte"}
-STATUS = ("Geplant", "Läuft", "Abgeschlossen", "Fehlgeschlagen")
+GRUPPEN = {EDUKT: merke("Edukte"), REAGENZ: merke("Reagenzien"), KATALYSATOR: merke("Katalysatoren"),
+           LOESUNGSMITTEL: merke("Lösungsmittel"), PRODUKT: merke("Produkte")}
+STATUS = (merke("Geplant"), merke("Läuft"), merke("Abgeschlossen"), merke("Fehlgeschlagen"))
 BACKUPS = 14  # so viele Sicherungen bleiben im Backup-Ordner
 
 
@@ -49,15 +50,28 @@ class Stoff(ansatz.Row):
     gefahr_quelle: str = ""  # leer = noch nicht abgerufen
 
 
+eq_text = schema.eq_text  # „1,00 Äq.“ bzw. „1.00 equiv“
+
+
+def prozent(wert: float, stellen: int = 0) -> str:
+    """„85 %“, englisch „85%“."""
+    return sprache.komma(f"{wert:.{stellen}f}") + (" %" if sprache.deutsch() else "%")
+
+
+def dezimal(text: str) -> str:
+    """Gespeicherte Zahlen mit Komma („E 0,62“, „75,5 °C“) im Englischen mit Punkt; nur für Messwerte, nicht für Namen."""
+    return text if sprache.deutsch() else re.sub(r"(?<=\d),(?=\d)", ".", text)
+
+
 def loesung(s: Stoff) -> str:
     if s.conc is None:
         return ""
-    return f"{s.conc:g} M".replace(".", ",") + (f" in {s.solvent}" if s.solvent else "")
+    return sprache.komma(f"{s.conc:g} M") + (f" in {sprache.stoffname(s.solvent)}" if s.solvent else "")
 
 
 # Name, weitere Namen (für die Suche), Formel, SMILES, CAS, Dichte bei etwa 20 °C in g/mL
 _LOESUNGSMITTEL = (
-    ("2-Butanon", "MEK, Ethylmethylketon", "C4H8O", "CCC(C)=O", "78-93-3", 0.805),
+    ("2-Butanon", "MEK, Ethylmethylketon", "C4H8O", "CCC(C)=O", "78-93-3", 0.805),  # de
     ("2-MeTHF", "2-Methyltetrahydrofuran", "C5H10O", "CC1CCCO1", "96-47-9", 0.854),
     ("Aceton", "", "C3H6O", "CC(C)=O", "67-64-1", 0.790),
     ("Acetonitril", "MeCN", "C2H3N", "CC#N", "75-05-8", 0.786),
@@ -75,14 +89,14 @@ _LOESUNGSMITTEL = (
     ("DME", "1,2-Dimethoxyethan", "C4H10O2", "COCCOC", "110-71-4", 0.868),
     ("DMF", "N,N-Dimethylformamid", "C3H7NO", "CN(C)C=O", "68-12-2", 0.944),
     ("DMSO", "Dimethylsulfoxid", "C2H6OS", "CS(C)=O", "67-68-5", 1.100),
-    ("Essigsäure", "Eisessig, AcOH", "C2H4O2", "CC(=O)O", "64-19-7", 1.049),
+    ("Essigsäure", "Eisessig, AcOH", "C2H4O2", "CC(=O)O", "64-19-7", 1.049),  # de
     ("Ethanol", "EtOH", "C2H6O", "CCO", "64-17-5", 0.789),
-    ("Ethylacetat", "Essigsäureethylester, EtOAc, EE", "C4H8O2", "CCOC(C)=O", "141-78-6", 0.902),
+    ("Ethylacetat", "Essigsäureethylester, EtOAc, EE", "C4H8O2", "CCOC(C)=O", "141-78-6", 0.902),  # de
     ("n-Heptan", "", "C7H16", "CCCCCCC", "142-82-5", 0.684),
     ("n-Hexan", "", "C6H14", "CCCCCC", "110-54-3", 0.659),
     ("Isopropanol", "2-Propanol, iPrOH", "C3H8O", "CC(C)O", "67-63-0", 0.785),
     ("Methanol", "MeOH", "CH4O", "CO", "67-56-1", 0.791),
-    ("MTBE", "Methyl-tert-butylether", "C5H12O", "COC(C)(C)C", "1634-04-4", 0.740),
+    ("MTBE", "Methyl-tert-butylether", "C5H12O", "COC(C)(C)C", "1634-04-4", 0.740),  # de
     ("NMP", "N-Methyl-2-pyrrolidon", "C5H9NO", "CN1CCCC1=O", "872-50-4", 1.028),
     ("n-Pentan", "", "C5H12", "CCCCC", "109-66-0", 0.626),
     ("Petrolether", "PE", "", "", "", None),
@@ -90,10 +104,10 @@ _LOESUNGSMITTEL = (
     ("THF", "Tetrahydrofuran", "C4H8O", "C1CCOC1", "109-99-9", 0.889),
     ("Toluol", "", "C7H8", "Cc1ccccc1", "108-88-3", 0.867),
     ("Wasser", "H2O", "H2O", "O", "7732-18-5", 0.998),
-    ("Xylol", "Isomerengemisch", "C8H10", "", "1330-20-7", 0.864),
+    ("Xylol", "Isomerengemisch", "C8H10", "", "1330-20-7", 0.864),  # de
 )
 VORAUSWAHL = [Stoff(role=LOESUNGSMITTEL, name=n, formula=f, smiles=s, cas=c, density=d,
-                    density_source="Tabellenwert, etwa 20 °C" if d else "") for n, _, f, s, c, d in _LOESUNGSMITTEL]
+                    density_source=merke("Tabellenwert, etwa 20 °C") if d else "") for n, _, f, s, c, d in _LOESUNGSMITTEL]
 WEITERE_NAMEN = {s or n: weitere for n, weitere, _, s, _, _ in _LOESUNGSMITTEL}  # nach SMILES, ohne Struktur nach Name
 
 
@@ -130,8 +144,8 @@ _EINHEITEN = {
     "masse": {"": ("mg", 1), "mg": ("mg", 1), "g": ("g", 1), "kg": ("g", 1000), "µg": ("mg", 0.001)},
     "volumen": {"": ("ml", 1), "ml": ("ml", 1), "µl": ("ul", 1), "l": ("ml", 1000)},
     "n": {"": ("n", 1), "mmol": ("n", 1), "mol": ("n", 1000), "µmol": ("n", 0.001)},
-    "eq": {"": ("eq", 1), "äq": ("eq", 1), "äq.": ("eq", 1), "eq": ("eq", 1), "mol-%": ("molpct", 1),
-           "mol%": ("molpct", 1), "%": ("molpct", 1)},
+    "eq": {"": ("eq", 1), "äq": ("eq", 1), "äq.": ("eq", 1), "eq": ("eq", 1), "eq.": ("eq", 1), "equiv": ("eq", 1),  # de
+           "equiv.": ("eq", 1), "mol-%": ("molpct", 1), "mol%": ("molpct", 1), "mol %": ("molpct", 1), "%": ("molpct", 1)},
 }
 
 
@@ -141,9 +155,13 @@ def lies_menge(text: str, groesse: str) -> tuple[str, float | None]:
     if not text:
         return "", None
     m = re.fullmatch(r"(\d+(?:[.,]\d+)?|[.,]\d+)\s*(\D*)", text)
-    einheit = _EINHEITEN[groesse].get(m[2].lower().replace("μ", "µ").replace("u", "µ").strip()) if m else None
+    einheit = None
+    if m:
+        name = m[2].lower().replace("μ", "µ").strip()
+        einheit = _EINHEITEN[groesse].get(name) or _EINHEITEN[groesse].get(name.replace("u", "µ"))  # „uL“, aber „equiv“
     if einheit is None or not (wert := float(m[1].replace(",", "."))):
-        raise ValueError(f"Nicht lesbar: „{text}“ (Beispiel: {dict(masse='1,2 g', volumen='250 µL', n='5 mmol', eq='1,1')[groesse]})")
+        beispiel = sprache.komma(dict(masse="1.2 g", volumen="250 µL", n="5 mmol", eq="1.1")[groesse])
+        raise ValueError(t("Nicht lesbar: „{eingabe}“ (Beispiel: {beispiel})", eingabe=text, beispiel=beispiel))
     return einheit[0], wert * einheit[1]
 
 
@@ -163,7 +181,8 @@ def konzentration(rows: list[Stoff]) -> tuple[str, str] | None:
     name = sprache.label(next(r for r in rows if r.ref))
     summe = " + ".join(f"{sprache.label(r)}{f' ({loesung(r)})' if r.conc is not None else ''} {ansatz.volume_text(v, sprache.deutsch())}"
                        for r, v in teile)
-    return wert, f"{ansatz.sig(res.n_ref, 3, sprache.deutsch())} mmol {name} (1 Äq.) in {ansatz.volume_text(gesamt, sprache.deutsch())}: {summe}"
+    return wert, t("{n} mmol {name} (1 Äq.) in {volumen}: {summe}", n=ansatz.sig(res.n_ref, 3, sprache.deutsch()), name=name,
+                   volumen=ansatz.volume_text(gesamt, sprache.deutsch()), summe=summe)
 
 
 def setze_bezug(rows: list[Stoff], neu: Stoff | None) -> None:
@@ -228,8 +247,9 @@ def jetzt() -> str:
 
 
 # nur Schritte, deren Dauer zählt
-SCHRITTE = ("Rühren", "Refluxieren", "Erhitzen", "Abkühlen lassen", "Kühlen im Eisbad", "Auftauen lassen", "Zutropfen",
-            "Entgasen", "Kristallisieren lassen", "Destillieren", "Trocknen im Vakuum")
+SCHRITTE = (merke("Rühren"), merke("Refluxieren"), merke("Erhitzen"), merke("Abkühlen lassen"), merke("Kühlen im Eisbad"),
+            merke("Auftauen lassen"), merke("Zutropfen"), merke("Entgasen"), merke("Kristallisieren lassen"), merke("Destillieren"),
+            merke("Trocknen im Vakuum"))
 
 
 @dataclass
@@ -257,18 +277,20 @@ def uhr(s: int) -> str:
 
 def lies_dauer(text: str) -> int:
     """„30 min“, „1,5 h“, „1 h 30 min“, „1:30“ (h:min) → Sekunden; eine bloße Zahl sind Minuten, leer ist 0."""
-    t = text.strip().lower().replace(",", ".")
-    if m := re.fullmatch(r"(\d+):(\d\d)", t):
+    dauer = text.strip().lower().replace(",", ".")
+    if m := re.fullmatch(r"(\d+):(\d\d)", dauer):
         return int(m[1]) * 3600 + int(m[2]) * 60
-    if re.fullmatch(r"[\d.]+", t):
-        t += "min"
-    faktor = {"s": 1, "sek": 1, "min": 60, "h": 3600, "std": 3600, "d": 86400}
-    teil = r"(\d+(?:\.\d+)?)\s*(sek|s|min|h|std|d)\b\.?\s*"
-    if t and not re.fullmatch(f"(?:{teil})+", t):
-        raise ValueError(f"Dauer nicht lesbar: „{text}“ (Beispiele: 30 min, 1,5 h, 1 h 30 min)")
-    sekunden = sum(float(z) * faktor[e] for z, e in re.findall(teil, t))
+    if re.fullmatch(r"[\d.]+", dauer):
+        dauer += "min"
+    faktor = {"s": 1, "sek": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1, "min": 60, "mins": 60, "minute": 60,
+              "minutes": 60, "h": 3600, "std": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600, "d": 86400,
+              "day": 86400, "days": 86400}
+    teil = rf"(\d+(?:\.\d+)?)\s*({'|'.join(sorted(faktor, key=len, reverse=True))})\b\.?\s*"
+    if dauer and not re.fullmatch(f"(?:{teil})+", dauer):
+        raise ValueError(t("Dauer nicht lesbar: „{eingabe}“ (Beispiele: 30 min, 1,5 h, 1 h 30 min)", eingabe=text))
+    sekunden = sum(float(z) * faktor[e] for z, e in re.findall(teil, dauer))
     if sekunden > 30 * 86400:  # Vertipper wie „9999999 d“
-        raise ValueError(f"Wecker höchstens 30 Tage: „{text}“")
+        raise ValueError(t("Wecker höchstens 30 Tage: „{eingabe}“", eingabe=text))
     return round(sekunden)
 
 
@@ -290,17 +312,23 @@ class DC:
 
 # Art → zugehörige Angaben (Feld, Beschriftung); eine Bemerkung gibt es bei jeder Art
 AUFREINIGUNGEN = {
-    "Säulenchromatographie": (("kieselgel", "Kieselgel"), ("loesungsmittel", "Laufmittel")),
-    "Umkristallisation": (("loesungsmittel", "Lösungsmittel"), ("temperatur", "Temperatur")),
-    "Destillation": (("temperatur", "Siedepunkt"), ("druck", "Druck")),
-    "Extraktion": (("loesungsmittel", "Lösungsmittel"), ("anzahl", "Wie oft"), ("volumen", "Volumen")),
-    "Filtration": (),
-    "Sublimation": (),
-    "Sonstige": (),
+    merke("Säulenchromatographie"): (("kieselgel", merke("Kieselgel")), ("loesungsmittel", merke("Laufmittel"))),
+    merke("Umkristallisation"): (("loesungsmittel", merke("Lösungsmittel")), ("temperatur", merke("Temperatur"))),
+    merke("Destillation"): (("temperatur", merke("Siedepunkt")), ("druck", merke("Druck"))),
+    merke("Extraktion"): (("loesungsmittel", merke("Lösungsmittel")), ("anzahl", merke("Wie oft")), ("volumen", merke("Volumen"))),
+    merke("Filtration"): (),
+    merke("Sublimation"): (),
+    merke("Sonstige"): (),
 }
 
 
 SAEULE = next(iter(AUFREINIGUNGEN))
+
+
+def _titel(text: str, im_satz: bool) -> str:
+    """Englisch mitten im Satz klein („silica gel: 25 g“); deutsche Hauptwörter bleiben groß."""
+    text = t(text)
+    return text[:1].lower() + text[1:] if im_satz and not sprache.deutsch() else text
 
 
 @dataclass
@@ -320,14 +348,15 @@ class Aufreinigung:
     fraktion: str = ""  # Volumen je Fraktion
     fraktionen: list[list[str]] = field(default_factory=list)  # [Nummern, Inhalt, Masse]
 
-    def saeule(self) -> str:
+    def saeule(self, im_satz: bool = False) -> str:
         """Was im Fenster „Säule“ steht, ohne die einzelnen Fraktionen."""
-        return "; ".join(f"{titel} {wert}" for titel, wert in (("Rohprodukt", self.rohmasse), ("Säule Ø", self.durchmesser),
-                                                               ("Fraktionen zu", self.fraktion)) if wert)
+        return "; ".join(f"{_titel(titel, im_satz)} {dezimal(wert)}" for titel, wert in (
+            (merke("Rohprodukt"), self.rohmasse), (merke("Säule Ø"), self.durchmesser), (merke("Fraktionen zu"), self.fraktion)) if wert)
 
-    def angaben(self) -> str:
-        teile = [f"{titel}: {wert}" for feld, titel in AUFREINIGUNGEN.get(self.art, ()) if (wert := getattr(self, feld))]
-        return "; ".join(filter(None, [*teile, self.saeule() if self.art == SAEULE else ""]))
+    def angaben(self, im_satz: bool = False) -> str:
+        teile = [f"{_titel(titel, im_satz)}: {wert if feld == 'loesungsmittel' else dezimal(wert)}"  # „1,4-Dioxan“ bleibt
+                 for feld, titel in AUFREINIGUNGEN.get(self.art, ()) if (wert := getattr(self, feld))]
+        return "; ".join(filter(None, [*teile, self.saeule(im_satz) if self.art == SAEULE else ""]))
 
 
 @dataclass
@@ -339,16 +368,17 @@ class Baustein:
 
 # gelten, bis im Journal zum ersten Mal ein Baustein gespeichert, umbenannt oder gelöscht wird
 BAUSTEINE = (
-    Baustein("Vorlegen unter Schutzgas",
-             "Im ausgeheizten Kolben wurde … unter …-Atmosphäre in trockenem … (… mL) vorgelegt."),
-    Baustein("Zutropfen unter Eiskühlung", "Unter Eiskühlung (0 °C) wurde … über … min zugetropft."),
-    Baustein("Rühren", "Die Reaktionsmischung wurde … h bei … gerührt."),
-    Baustein("Quenchen mit NH₄Cl", "Die Reaktion wurde vorsichtig durch Zugabe von ges. wässriger NH₄Cl-Lösung (… mL) beendet."),
-    Baustein("Extrahieren", "Die Phasen wurden getrennt und die wässrige Phase …-mal mit … (je … mL) extrahiert."),
-    Baustein("Trocknen und Einengen", "Die vereinigten organischen Phasen wurden über Na₂SO₄ getrocknet, filtriert und "
-                                      "unter vermindertem Druck eingeengt."),
-    Baustein("Säule", "Das Rohprodukt wurde säulenchromatographisch an Kieselgel (Laufmittel …) gereinigt."),
-    Baustein("Absaugen und Trocknen", "Der Feststoff wurde abfiltriert, mit … gewaschen und im Vakuum getrocknet."),
+    Baustein(merke("Vorlegen unter Schutzgas"),
+             merke("Im ausgeheizten Kolben wurde … unter …-Atmosphäre in trockenem … (… mL) vorgelegt.")),
+    Baustein(merke("Zutropfen unter Eiskühlung"), merke("Unter Eiskühlung (0 °C) wurde … über … min zugetropft.")),
+    Baustein(merke("Rühren"), merke("Die Reaktionsmischung wurde … h bei … gerührt.")),
+    Baustein(merke("Quenchen mit NH₄Cl"),
+             merke("Die Reaktion wurde vorsichtig durch Zugabe von ges. wässriger NH₄Cl-Lösung (… mL) beendet.")),
+    Baustein(merke("Extrahieren"), merke("Die Phasen wurden getrennt und die wässrige Phase …-mal mit … (je … mL) extrahiert.")),
+    Baustein(merke("Trocknen und Einengen"), merke("Die vereinigten organischen Phasen wurden über Na₂SO₄ getrocknet, filtriert und "
+                                                   "unter vermindertem Druck eingeengt.")),
+    Baustein(merke("Säule"), merke("Das Rohprodukt wurde säulenchromatographisch an Kieselgel (Laufmittel …) gereinigt.")),
+    Baustein(merke("Absaugen und Trocknen"), merke("Der Feststoff wurde abfiltriert, mit … gewaschen und im Vakuum getrocknet.")),
 )
 
 
@@ -482,15 +512,15 @@ class Experiment:
 
 def vorschlag(e: Experiment) -> str:
     """Name für die Anzeige, solange keiner eingetragen ist: nach dem Produkt, sonst dem Edukt. Wird nie gespeichert."""
-    for rolle, text in ((PRODUKT, "Synthese von"), (EDUKT, "Umsetzung von")):
+    for rolle, text in ((PRODUKT, merke("Synthese von {stoff}")), (EDUKT, merke("Umsetzung von {stoff}"))):
         for r in e.rows:
             if r.role == rolle and (stoff := r.name.strip() or r.formula.strip()):
-                return f"{text} {stoff}"
+                return t(text, stoff=sprache.stoffname(stoff))
     return ""
 
 
-def anzeigename(e: Experiment, sonst: str = "Ohne Namen") -> str:
-    return e.name or vorschlag(e) or sonst
+def anzeigename(e: Experiment, sonst: str | None = None) -> str:
+    return e.name or vorschlag(e) or (t("Ohne Namen") if sonst is None else sonst)
 
 
 # ------------------------------------------------------------------ Ablage
@@ -537,7 +567,8 @@ class Journal:
         self.molekuele: list[Stoff] = self._lies("molekuele.json", Stoff.from_dict)
         self.projekte: list[Projekt] = self._lies("projekte.json", lambda d: Projekt(**_bekannt(Projekt, d)))
         self.bausteine: list[Baustein] = (self._lies("bausteine.json", lambda d: Baustein(**_bekannt(Baustein, d)))
-                                          if (self.ordner / "bausteine.json").exists() else list(BAUSTEINE))
+                                          if (self.ordner / "bausteine.json").exists()
+                                          else [Baustein(t(b.name), t(b.text)) for b in BAUSTEINE])
 
     @property
     def _basis(self) -> Path:
@@ -556,7 +587,7 @@ class Journal:
 
     def _schreibe(self, name: str, eintraege: list) -> None:
         if name in self._beschaedigt:
-            raise OSError(f"{self.ordner / name} ist beschädigt und wird nicht überschrieben.")
+            raise OSError(t("{datei} ist beschädigt und wird nicht überschrieben.", datei=self.ordner / name))
         write_text(self.ordner / name, json.dumps([asdict(x) for x in eintraege], ensure_ascii=False, indent=1))
 
     # -------------------------------------------------------------- Projekte
@@ -682,7 +713,7 @@ class Journal:
         """Datei oder Ordner (z. B. Bruker-Experiment) in das Experiment kopieren; das Original bleibt unberührt."""
         quelle = Path(quelle).resolve()
         if self.ordner.resolve().is_relative_to(quelle):
-            raise ValueError("Dieser Ordner enthält das Laborjournal selbst.")
+            raise ValueError(t("Dieser Ordner enthält das Laborjournal selbst."))
         ziel_dir = self.daten(e)
         ziel_dir.mkdir(exist_ok=True)
         # Bruker nennt seine Ordner nur „1“, „10“ …: Probenname davor
@@ -716,7 +747,7 @@ def sichere(ordner: Path, ziel: Path) -> Path:
     """Ganzes Journal als ZIP nach ``ziel`` (z. B. OneDrive-Ordner); ältere als die letzten ``BACKUPS`` entfallen."""
     ordner, ziel = Path(ordner).resolve(), Path(ziel).resolve()
     if ziel.is_relative_to(ordner):
-        raise ValueError("Der Backup-Ordner darf nicht im Journal-Ordner liegen.")
+        raise ValueError(t("Der Backup-Ordner darf nicht im Journal-Ordner liegen."))
     datei = ziel / f"Laborjournal_{datetime.now():%Y%m%d-%H%M%S}.zip"
     teil = ziel / "Laborjournal.zip.part"  # fester Name: Rest eines abgebrochenen Backups wird überschrieben
     with zipfile.ZipFile(teil, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
@@ -738,8 +769,8 @@ def stelle_her(datei: Path, ziel: Path) -> None:
     """Backup in einen leeren Ordner entpacken; bestehende Daten werden nie überschrieben."""
     ziel = Path(ziel)
     if ziel.exists() and any(ziel.iterdir()):
-        raise ValueError("Bitte einen leeren Ordner wählen, damit nichts überschrieben wird.")
+        raise ValueError(t("Bitte einen leeren Ordner wählen, damit nichts überschrieben wird."))
     with zipfile.ZipFile(datei) as z:
         if not any(n.startswith("Experimente/") for n in z.namelist()):
-            raise ValueError("Diese ZIP-Datei ist kein Laborjournal-Backup.")
+            raise ValueError(t("Diese ZIP-Datei ist kein Laborjournal-Backup."))
         z.extractall(ziel)

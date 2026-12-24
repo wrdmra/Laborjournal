@@ -11,11 +11,12 @@ from peakwerk import ansatz, ui
 from . import kern, sprache, suche
 from .nummern import fett, ohne
 from .kern import Experiment, Stoff
+from .sprache import merke, t
 
 Qt = QtCore.Qt
 TEMPERATUR, ZEIT, TAUSCH, MENGE = "temperatur", "zeit", "tausch", "menge"
 Spalte = tuple[str, int]  # (Art, Nummer der Zeile in ``rows``; bei Temperatur und Zeit -1)
-_EINHEIT = {"mg": "mg", "g": "g", "ml": "mL", "ul": "µL", "n": "mmol", "eq": "Äq.", "molpct": "Mol-%"}
+_EINHEIT = {"mg": "mg", "g": "g", "ml": "mL", "ul": "µL", "n": "mmol", "eq": merke("Äq."), "molpct": merke("Mol-%")}
 
 
 # ------------------------------------------------------------------ Anlegen
@@ -23,7 +24,7 @@ def menge(text: str, s: Stoff) -> tuple[str, float]:
     """„5“ → bei Katalysatoren Mol-%, bei Lösungsmitteln mL, sonst Äquivalente; mit Einheit jede Größe."""
     text = text.strip()
     if re.fullmatch(r"[\d.,]+", text):
-        text += {kern.KATALYSATOR: " mol-%", kern.LOESUNGSMITTEL: " mL"}.get(s.role, " äq")
+        text += {kern.KATALYSATOR: " mol-%", kern.LOESUNGSMITTEL: " mL"}.get(s.role, " äq")  # de, liest beide Sprachen
     for groesse in ("masse", "volumen") if s.role == kern.LOESUNGSMITTEL else ("eq", "masse", "volumen", "n"):
         try:
             given, wert = kern.lies_menge(text, groesse)
@@ -31,11 +32,11 @@ def menge(text: str, s: Stoff) -> tuple[str, float]:
             continue
         if wert is not None:
             return given, wert
-    raise ValueError(f"Nicht lesbar: „{text}“ (Beispiele: 1,5 Äq., 5 mol-%, 200 mg, 10 mL)")
+    raise ValueError(t("Nicht lesbar: „{eingabe}“ (Beispiele: 1,5 Äq., 5 mol-%, 200 mg, 10 mL)", eingabe=text))
 
 
 def mengentext(given: str, wert: float) -> str:
-    return f"{wert:g} {_EINHEIT[given]}".replace(".", ",") if given in _EINHEIT else ""
+    return f"{sprache.komma(f'{wert:g}')} {t(_EINHEIT[given])}" if given in _EINHEIT else ""
 
 
 def _tausche(alt: Stoff, o: ansatz.Out, neu: Stoff) -> Stoff:
@@ -74,7 +75,7 @@ def variante(e: Experiment, werte: dict[Spalte, object]) -> Experiment:
             namen.append(wert)
     schritte = [replace(s, temperatur=felder[TEMPERATUR]) if TEMPERATUR in felder and s.temperatur == e.temperatur != "" else s
                 for s in e.schritte]
-    name = kern.anzeigename(e, "Ansatz")
+    name = kern.anzeigename(e, t("Ansatz"))
     # der Unterschied zuerst: hinten schnitte ihn die schmale Liste ab
     return replace(e, name=f"{', '.join(namen)} – {name}" if namen else name, rows=rows, schritte=schritte, **felder)
 
@@ -90,14 +91,14 @@ class ReiheDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, e: Experiment, waehle) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Versuchsreihe anlegen")
+        self.setWindowTitle(t("Versuchsreihe anlegen"))
         self.e, self.waehle = e, waehle  # waehle(Rolle) → Stoff oder None
         self.spalten: list[Spalte] = []
         self.werte: list[dict[Spalte, object]] = []
-        self.name = QtWidgets.QLineEdit(f"Reihe {kern.anzeigename(e, e.id)}")
+        self.name = QtWidgets.QLineEdit(t("Reihe {name}", name=kern.anzeigename(e, e.id)))
         self.anzahl = QtWidgets.QSpinBox(minimum=1, maximum=24, value=4)
         self.anzahl.valueChanged.connect(self._zeige)
-        self.wahl = QtWidgets.QToolButton(objectName="menuButton", text="+ Was soll sich ändern?")
+        self.wahl = QtWidgets.QToolButton(objectName="menuButton", text=t("+ Was soll sich ändern?"))
         self.wahl.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         m = QtWidgets.QMenu(self)
         self.aktionen: dict[Spalte, QtGui.QAction] = {}
@@ -126,10 +127,11 @@ class ReiheDialog(QtWidgets.QDialog):
         self.hinweis = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.knopf = ui.button("", self.accept, primary=True)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(f"Vorlage: {e.id} {kern.anzeigename(e, '')}", objectName="abschnitt", wordWrap=True))
+        lay.addWidget(QtWidgets.QLabel(t("Vorlage: {id} {name}", id=e.id, name=kern.anzeigename(e, "")), objectName="abschnitt",
+                                       wordWrap=True))
         form = QtWidgets.QFormLayout()
-        form.addRow("Neues Unterprojekt", self.name)
-        form.addRow("Zahl der Ansätze", self.anzahl)
+        form.addRow(t("Neues Unterprojekt"), self.name)
+        form.addRow(t("Zahl der Ansätze"), self.anzahl)
         lay.addLayout(form)
         lay.addLayout(ui.row(self.wahl))
         lay.addWidget(self.tabelle, 1)
@@ -138,19 +140,26 @@ class ReiheDialog(QtWidgets.QDialog):
         unten = QtWidgets.QHBoxLayout()
         unten.addStretch(1)
         unten.addWidget(self.knopf)
-        unten.addWidget(ui.button("Abbrechen", self.reject))
+        unten.addWidget(ui.button(t("Abbrechen"), self.reject))
         lay.addLayout(unten)
         for k in self.findChildren(QtWidgets.QPushButton):
             k.setAutoDefault(False)  # Eingabetaste in einer Zelle soll nichts anlegen
         self.resize(820, 520)
         self._zeige()
 
-    def _titel(self, spalte: Spalte) -> str:
+    def _titel(self, spalte: Spalte, kopf: bool = False) -> str:
+        """Menüeintrag; ``kopf``: kürzer für die Spaltenüberschrift."""
         art, i = spalte
         if art in (TEMPERATUR, ZEIT):
-            return {TEMPERATUR: "Temperatur", ZEIT: "Zeit"}[art]
+            return t(merke("Temperatur") if art == TEMPERATUR else merke("Zeit"))
         s = self.e.rows[i]
-        return (f"{s.role} {sprache.label(s)} austauschen" if art == TAUSCH else f"Menge von {sprache.label(s)}").replace("&", "&&")
+        if art == MENGE:
+            titel = t("Menge von {name}", name=sprache.label(s))
+        elif kopf:
+            titel = f"{t(s.role)} {sprache.label(s)}"
+        else:
+            titel = t("{rolle} {name} austauschen", rolle=t(s.role), name=sprache.label(s))
+        return titel if kopf else titel.replace("&", "&&")
 
     def _vorlage(self, spalte: Spalte) -> str:
         art, i = spalte
@@ -169,14 +178,14 @@ class ReiheDialog(QtWidgets.QDialog):
         self._zeige()
 
     def _zeige(self) -> None:
-        t, n = self.tabelle, self.anzahl.value()
+        tabelle, n = self.tabelle, self.anzahl.value()
         self.werte += [{} for _ in range(n - len(self.werte))]  # beim Verkleinern bleibt Eingetragenes für später erhalten
-        t.blockSignals(True)
-        t.setColumnCount(len(self.spalten))
-        t.setRowCount(n)
-        t.setHorizontalHeaderLabels([self._titel(s).replace("&&", "&").replace(" austauschen", "") for s in self.spalten])
-        t.setVerticalHeaderLabels([f"Ansatz {r + 1}" for r in range(n)])
-        t.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
+        tabelle.blockSignals(True)
+        tabelle.setColumnCount(len(self.spalten))
+        tabelle.setRowCount(n)
+        tabelle.setHorizontalHeaderLabels([self._titel(s, kopf=True) for s in self.spalten])
+        tabelle.setVerticalHeaderLabels([t("Ansatz{nr}", nr=f" {r + 1}") for r in range(n)])
+        tabelle.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         for r in range(n):
             for c, spalte in enumerate(self.spalten):
                 wert = self.werte[r].get(spalte)
@@ -186,10 +195,10 @@ class ReiheDialog(QtWidgets.QDialog):
                     item.setForeground(QtGui.QColor("#9a9891"))
                 if spalte[0] == TAUSCH:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    item.setToolTip("Klick wählt einen anderen Stoff, Rechtsklick nimmt wieder den der Vorlage")
-                t.setItem(r, c, item)
-        t.blockSignals(False)
-        self.knopf.setText(f"{n} {'Ansatz' if n == 1 else 'Ansätze'} anlegen")
+                    item.setToolTip(t("Klick wählt einen anderen Stoff, Rechtsklick nimmt wieder den der Vorlage"))
+                tabelle.setItem(r, c, item)
+        tabelle.blockSignals(False)
+        self.knopf.setText(t("{n} Ansatz anlegen" if n == 1 else "{n} Ansätze anlegen", n=n))
         self.knopf.setEnabled(bool(self.spalten))
         self._hinweis()
 
@@ -198,12 +207,12 @@ class ReiheDialog(QtWidgets.QDialog):
         self.fehler.setVisible(bool(fehler))
         text = []
         if not self.spalten:
-            text.append("Wähle zuerst, was sich von Ansatz zu Ansatz ändern soll. Es darf auch mehreres sein.")
+            text.append(t("Wähle zuerst, was sich von Ansatz zu Ansatz ändern soll. Es darf auch mehreres sein."))
         else:
-            text.append("Grau kommt aus der Vorlage. Durchführung und Mengen werden übernommen; beim Austauschen bleiben die Äquivalente gleich.")
+            text.append(t("Grau kommt aus der Vorlage. Durchführung und Mengen werden übernommen; beim Austauschen bleiben die Äquivalente gleich."))
         rollen = {self.e.rows[i].role for w in self.werte[:self.anzahl.value()] for art, i in w if art == TAUSCH}
         if kern.EDUKT in rollen and kern.PRODUKT not in rollen and any(s.role == kern.PRODUKT for s in self.e.rows):
-            text.append("Achtung: Edukt geändert, Produkt nicht. Entsteht ein anderes Produkt, tausche es auch aus, sonst stimmt die Ausbeute nicht.")
+            text.append(t("Achtung: Edukt geändert, Produkt nicht. Entsteht ein anderes Produkt, tausche es auch aus, sonst stimmt die Ausbeute nicht."))
         self.hinweis.setText("\n".join(text))
 
     def _klick(self, r: int, c: int) -> None:
@@ -244,13 +253,13 @@ class ReiheDialog(QtWidgets.QDialog):
 
 # ------------------------------------------------------------------ Ergebnisse
 def _prozent(wert: float | None) -> str:
-    return "" if wert is None else f"{wert:.0f} %"
+    return "" if wert is None else kern.prozent(wert)
 
 
 def tabelle(experimente: list[Experiment], nummern: dict | None = None) -> tuple[list[str], list[list[str]]]:
     """(Kopf, Zeilen): eine Zeile je Ansatz, dazu nur die Bedingungen, die sich unterscheiden, und die Ergebnisse."""
     paare = [list(zip(e.rows, kern.rechne(e.rows).rows)) for e in experimente]
-    kopf, spalten = ["Ansatz"], [[e.id for e in experimente]]
+    kopf, spalten = [t("Ansatz{nr}", nr="")], [[e.id for e in experimente]]
 
     def dazu(titel: str, werte: list[str], immer: bool = False) -> None:
         if immer or len(set(werte)) > 1:
@@ -265,17 +274,17 @@ def tabelle(experimente: list[Experiment], nummern: dict | None = None) -> tuple
         rest = [{k: name for k, name in x.items() if k not in gleich} for x in stoffe]
         mengen = {m for x in rest for _, m in x}
         # überall gleich viel: dann genügt der Name
-        dazu(rolle, [" + ".join(name if len(mengen) == 1 or m in ("", "ja") else f"{name} ({m})" for (_, m), name in x.items())
-                     for x in rest])
-    dazu("Temperatur", [e.temperatur for e in experimente])
-    dazu("Zeit", [e.zeit for e in experimente])
-    dazu("Status", [e.status for e in experimente])
+        dazu(t(rolle), [" + ".join(name if len(mengen) == 1 or m in ("", t("ja")) else f"{name} ({m})" for (_, m), name in x.items())
+                        for x in rest])
+    dazu(t("Temperatur"), [kern.dezimal(e.temperatur) for e in experimente])
+    dazu(t("Zeit"), [kern.dezimal(e.zeit) for e in experimente])
+    dazu(t("Status"), [t(e.status) for e in experimente])
     # shortcut: bei mehreren Produkten stehen die Ausbeuten nebeneinander in einer Zelle, eigene Spalten erst bei Bedarf
-    dazu("Ausbeute", [suche.ausbeuten(e).removeprefix("Ausbeute ") for e in experimente], True)
+    dazu(t("Ausbeute"), [suche.ausbeutewerte(e) for e in experimente], True)
     if any(e.nmr_umsatz for e in experimente):
-        dazu("Umsatz (NMR)", [_prozent(e.nmr_umsatz.umsatz) if e.nmr_umsatz else "" for e in experimente], True)
+        dazu(t("Umsatz (NMR)"), [_prozent(e.nmr_umsatz.umsatz) if e.nmr_umsatz else "" for e in experimente], True)
     if any(e.nmr_umsatz and e.nmr_umsatz.ausbeute is not None for e in experimente):
-        dazu("NMR-Ausbeute", [_prozent(e.nmr_umsatz.ausbeute) if e.nmr_umsatz else "" for e in experimente], True)
+        dazu(t("NMR-Ausbeute"), [_prozent(e.nmr_umsatz.ausbeute) if e.nmr_umsatz else "" for e in experimente], True)
     return kopf, [list(z) for z in zip(*spalten)]
 
 
@@ -295,24 +304,24 @@ class Seite(QtWidgets.QWidget):
         self.tabelle.cellClicked.connect(lambda r, _: self.oeffnen.emit(self.experimente[r].id))
         self.tabelle.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addLayout(ui.row(ui.button("Zurück zur Übersicht", self.zurueck.emit), ui.button("Als Word speichern …", self.word.emit),
-                             QtWidgets.QLabel("Gezeigt werden nur Bedingungen, die sich unterscheiden. Ein Klick öffnet die Reaktion.",
+        lay.addLayout(ui.row(ui.button(t("Zurück zur Übersicht"), self.zurueck.emit), ui.button(t("Als Word speichern …"), self.word.emit),
+                             QtWidgets.QLabel(t("Gezeigt werden nur Bedingungen, die sich unterscheiden. Ein Klick öffnet die Reaktion."),
                                               objectName="muted"), stretch_last=True))
         lay.addWidget(self.tabelle, 1)
 
     def zeige(self, titel: str, experimente: list[Experiment], nummern: dict | None = None) -> None:
         self.titel, self.experimente, self.nummern = titel, experimente, nummern
         kopf, zeilen = tabelle(experimente, nummern)
-        t = self.tabelle
-        t.clear()
-        t.setColumnCount(len(kopf))
-        t.setRowCount(len(zeilen))
-        t.setHorizontalHeaderLabels(kopf)
-        t.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
+        blatt = self.tabelle
+        blatt.clear()
+        blatt.setColumnCount(len(kopf))
+        blatt.setRowCount(len(zeilen))
+        blatt.setHorizontalHeaderLabels(kopf)
+        blatt.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         for r, werte in enumerate(zeilen):
             for c, text in enumerate(werte):
                 item = QtWidgets.QTableWidgetItem(ohne(text))
                 item.setToolTip(ohne(text))
-                t.setItem(r, c, item)
-        t.resizeRowsToContents()
-        t.scrollToTop()
+                blatt.setItem(r, c, item)
+        blatt.resizeRowsToContents()
+        blatt.scrollToTop()

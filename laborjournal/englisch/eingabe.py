@@ -7,7 +7,7 @@ EN: dict[str, str] = {
         "Draw a molecule or just part of one. “Search” shows every reaction in the notebook that contains it.",
     "Suchen": "Search",
     "Stoff bearbeiten": "Edit compound",
-    "leer = wird bei PubChem gesucht": "empty = looked up on PubChem",
+    "leer = wird gesucht": "empty = looked up",
     "z. B. 2,5 – leer = Reinstoff": "e.g. 2.5 – empty = neat compound",
     "z. B. Hexan": "e.g. hexane",
     "Stöchiometrischer Koeffizient in der Reaktionsgleichung": "Stoichiometric coefficient in the reaction equation",

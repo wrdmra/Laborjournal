@@ -157,7 +157,7 @@ class StoffDialog(QtWidgets.QDialog):
         self.bild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         s = stoff
         zahl = lambda x: "" if x is None else sprache.komma(f"{x:.10g}")  # noqa: E731
-        self.name = QtWidgets.QLineEdit(s.name, placeholderText=t("leer = wird bei PubChem gesucht"))
+        self.name = QtWidgets.QLineEdit(s.name, placeholderText=t("leer = wird gesucht"))
         self.cas = QtWidgets.QLineEdit(s.cas)
         self.smiles = QtWidgets.QLineEdit(s.smiles)
         self.smiles.editingFinished.connect(self._struktur)

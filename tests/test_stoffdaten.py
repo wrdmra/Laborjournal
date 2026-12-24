@@ -205,7 +205,7 @@ def test_cactus_springt_ein():
         raise ConnectionError("HTTP 500") if "cactus" in u else LookupError()
     with pytest.raises(LookupError):
         kern.hole_name(s, url, unbekannt)
-    with pytest.raises(stoffdaten.Unbekannt):
+    with pytest.raises(stoffdaten.Unbekannt, match="Diese Struktur steht nicht bei PubChem"):
         stoffdaten.hole(s, unbekannt)
 
     def offline_(u):

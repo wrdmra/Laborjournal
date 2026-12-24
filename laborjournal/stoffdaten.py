@@ -65,6 +65,9 @@ def _cid(art: str, frage: str, fetch) -> int:
                 return cid
         except (LookupError, ValueError, KeyError, TypeError):
             pass
+    if art == "inchikey":
+        raise Unbekannt(t("Diese Struktur steht nicht bei PubChem, und auch CACTUS nennt keine CAS-Nummer. Name und Stoffdaten bitte "
+                          "selbst eintragen; Summenformel und Molmasse kommen aus der Struktur."))
     raise Unbekannt(t("PubChem kennt diesen Stoff nicht eindeutig. Mit Struktur oder CAS-Nummer klappt es eher."))
 
 

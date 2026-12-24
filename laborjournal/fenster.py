@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, planen, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -2310,6 +2310,21 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._zeige()
         self.titel.setFocus()
 
+    def plane_ansatz(self, e: Experiment) -> None:
+        """Einwaagen aus gewünschter Menge Produkt und Ausbeute zurückrechnen; je Stufe entsteht eine neue geplante Reaktion."""
+        d = planen.Dialog(self, e, self.journal)
+        if not d.exec() or not self.speichere():
+            return
+        neue = planen.lege_an(self.journal, d.stufen, e.projekt)
+        self._zeige_neu(e.projekt)
+        if len(neue) == 1:
+            self.e = neue[0]
+            self.melde("")
+            self._zeige()
+            self.titel.setFocus()
+        elif neue:
+            self._zu_projekt(e.projekt)
+
     def _zeige_neu(self, projekt: str) -> None:
         """Baum neu aufbauen und die Ordner bis ``projekt`` aufklappen, damit der neue Eintrag zu sehen ist."""
         zu = set(einstellungen().value("zugeklappt", "").split()) - {p.id for p in self.journal.pfad(projekt)}
@@ -2371,6 +2386,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
             x = self.journal.experimente[nummer]
             m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(x.projekt, x))
+            m.addAction("Ansatz planen …", lambda: self.plane_ansatz(x))
             m.exec(self.liste.viewport().mapToGlobal(punkt))
             return
         kennung = item.data(0, self.liste.PROJEKT) if item else None

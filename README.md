@@ -118,6 +118,15 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Bilder → Eigene Aufnahmen). Der Knopf nennt, wie viele Fotos der letzten 24 Stunden noch nicht im Journal sind; Fotos
     anklicken und übernehmen kopiert sie in die offene Reaktion. Am iPhone unter Einstellungen → Kamera → Formate „Maximale
     Kompatibilität“ wählen, HEIC-Bilder lassen sich nicht anzeigen.
+29. **Fertig zum Abgeben? …** (Rechtsklick auf ein Projekt): eine Zeile je Reaktion samt Unterprojekten mit
+    Produktstruktur, Ausbeute, ¹H- und ¹³C-NMR, HRMS, IR, Schmelzpunkt und Durchführung: **✓** vorhanden, **✗ fehlt**
+    oder **nicht ausgewertet** (Datei da, aber nichts gespeichert). Ein PDF mit „HRMS“, „1H-NMR“ usw. im Namen zählt als vorhanden. IR zählt nicht für „vollständig“; bei Ölen und
+    Flüssigkeiten wird kein Schmelzpunkt verlangt, bei unbekanntem Aussehen steht „fehlt?“. Fehlgeschlagene Reaktionen
+    zählen nicht mit. **Nur unvollständige zeigen** blendet den Rest aus, ein Klick auf eine Zeile öffnet die Reaktion.
+30. **Erwartete Massen …** (bei der Analytik) zeigt für jedes Produkt die exakten Massen [M+H]+, [M+Na]+, [M+K]+,
+    [M+NH4]+, [M−H]− und M auf vier Nachkommastellen; ein Klick auf die Zeile kopiert die Zahl. Unter **Gefundene Masse**
+    sagt das Fenster, zu welchem Ion sie passt (bis 5 ppm) und ob das noch ein Edukt ist. Bei Salzen und Komplexen
+    zählt der größte Teil. Nichts davon wird gespeichert oder steht im Bericht.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -140,6 +149,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `abgabe.py` „Fertig zum Abgeben?“, `massen.py` erwartete Massen, `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

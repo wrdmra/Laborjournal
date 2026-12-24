@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswerten, auswertung, bericht, dcplatte, fotos, kern, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, kern, massen, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1384,6 +1384,7 @@ class Analytik(QtWidgets.QWidget):
     abgelegt = QtCore.Signal(list)
     einfuegen = QtCore.Signal()
     handy = QtCore.Signal()
+    massen = QtCore.Signal()
     KLEIN = QtCore.QSize(170, 128)
 
     def __init__(self) -> None:
@@ -1407,7 +1408,8 @@ class Analytik(QtWidgets.QWidget):
         knoepfe = zeile(ui.button("Datei hinzufügen …", self._dateien),
                         ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"),
                         ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"),
-                        self.handyfotos)
+                        self.handyfotos,
+                        ui.button("Erwartete Massen …", self.massen.emit, "Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse"))
         knoepfe.addWidget(ui.muted("oder Dateien hierher ziehen (sie werden ins Journal kopiert)"), 1)
         lay.addLayout(knoepfe)
         lay.addWidget(self.tabelle)
@@ -1861,12 +1863,16 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.reihenseite.zurueck.connect(self._zeige_uebersicht)
         self.reihenseite.oeffnen.connect(self._oeffne)
         self.reihenseite.word.connect(self._reihe_als_word)
+        self.abgabe = abgabe.Seite()
+        self.abgabe.zurueck.connect(self._zeige_uebersicht)
+        self.abgabe.oeffnen.connect(self._oeffne)
         self.start = QtWidgets.QStackedWidget()
         self.start.addWidget(leer)
         self.start.addWidget(uebersicht_seite)
         self.start.addWidget(self.vergleich)
         self.start.addWidget(self.syntheseseite)
         self.start.addWidget(self.reihenseite)
+        self.start.addWidget(self.abgabe)
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(self.start)
         self.seiten.addWidget(seite)
@@ -1913,6 +1919,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.abgelegt.connect(self.haenge_an)
         self.analytik.einfuegen.connect(self.fuege_bild_ein)
         self.analytik.handy.connect(self.zeige_handyfotos)
+        self.analytik.massen.connect(self.zeige_massen)
         self.text.bild.connect(self.fuege_bild_ein)
         self.text.dateien.connect(self.haenge_an)
         self.bausteine.meldung.connect(self.melde)
@@ -2245,6 +2252,17 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
 
+    # -------------------------------------------------------------- Fertig zum Abgeben?
+    def zeige_abgabe(self, p: kern.Projekt) -> None:
+        self._schliesse_und(p.id, lambda: self._zeige_abgabe(p))
+
+    def _zeige_abgabe(self, p: kern.Projekt) -> None:
+        self.abgabe.lade(self.journal, bericht.reihenfolge(self.journal, p, _natuerlich))
+        self.kopftitel.setText(" / ".join(["Fertig zum Abgeben?", *(q.name for q in self.journal.pfad(p.id))]))
+        self.start.setCurrentWidget(self.abgabe)
+        self.abgabe.tabelle.setFocus()  # sonst bliebe die Eingabe im Suchfeld, und Esc täte nichts
+        self.klicksperre.starte()
+
     def _uebersichtmenue(self, punkt) -> None:
         item = self.uebersicht.itemAt(punkt)
         if item is None:
@@ -2344,6 +2362,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def zurueck(self) -> None:
         """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg, Ergebnistabelle → Übersicht."""
+        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg, Abgabe → Übersicht."""
         self.setFocus()
         if self.seiten.currentWidget() is self.messung:
             self._zur_reaktion()
@@ -2355,7 +2374,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 self.liste.setCurrentItem(item)
             else:
                 self.zeige_letzte()
-        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite, self.reihenseite):
+        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite, self.reihenseite, self.abgabe):
             self._zeige_uebersicht()
 
     def keyPressEvent(self, ev) -> None:
@@ -2470,6 +2489,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.addSeparator()
         m.addAction("Ergebnistabelle", lambda: self.zeige_ergebnisse(p))
         m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(p.id))
+        m.addAction("Fertig zum Abgeben? …", lambda: self.zeige_abgabe(p))
         m.addAction("Umbenennen …", lambda: self._benenne_um(p))
         m.addAction("Löschen", lambda: self._loesche_projekt(p))
         m.addSeparator()
@@ -2825,6 +2845,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.haenge_an(d.pfade())
         elif d.anderer_ordner and self._waehle_fotoordner():
             self.zeige_handyfotos()
+        d.deleteLater()
+
+    def zeige_massen(self) -> None:
+        d = massen.Dialog(self, self.e.rows)
+        d.exec()
         d.deleteLater()
 
     def fuege_bild_ein(self) -> None:

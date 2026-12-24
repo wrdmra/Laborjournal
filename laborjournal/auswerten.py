@@ -9,6 +9,7 @@ from peakwerk import ui
 
 from . import passt, umsatz
 from .kern import Experiment
+from .sprache import t
 
 
 class UmsatzDialog(QtWidgets.QDialog):
@@ -16,7 +17,7 @@ class UmsatzDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, e: Experiment, spektren: list[umsatz.Spektrum]) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Umsatz aus NMR")
+        self.setWindowTitle(t("Umsatz aus NMR"))
         self.setMinimumWidth(560)
         self.spektren = spektren
         self.theo = umsatz.theoretisch(e)
@@ -25,12 +26,12 @@ class UmsatzDialog(QtWidgets.QDialog):
         self.spektrum.addItems([s.name for s in spektren])
         lay = QtWidgets.QVBoxLayout(self)
         form = QtWidgets.QFormLayout()
-        form.addRow("Spektrum", self.spektrum)
+        form.addRow(t("Spektrum"), self.spektrum)
 
         def signal(form, titel: str):
             wahl, h = QtWidgets.QComboBox(), QtWidgets.QLineEdit(placeholderText="H")
             h.setFixedWidth(50)
-            h.setAccessibleName(f"Anzahl H: {titel}")
+            h.setAccessibleName(t("Anzahl H: {titel}", titel=titel))
             wahl.currentIndexChanged.connect(lambda i, h=h: self._vorschlag(i, h))
             h.textChanged.connect(self._rechne)
             zeile = ui.row(wahl, h, "H", stretch_last=True)
@@ -39,25 +40,25 @@ class UmsatzDialog(QtWidgets.QDialog):
             form.addRow(titel, zeile)
             return wahl, h
 
-        self.edukt, self.edukt_h = signal(form, "Signal des Edukts")
-        self.produkt, self.produkt_h = signal(form, "Signal des Produkts")
+        self.edukt, self.edukt_h = signal(form, t("Signal des Edukts"))
+        self.produkt, self.produkt_h = signal(form, t("Signal des Produkts"))
         lay.addLayout(form)
-        hinweis = ui.muted("H: wie viele H-Atome im Molekül dieses Signal erzeugen. Der Vorschlag stammt aus dem Integral und "
-                           "kann in einem Gemisch falsch sein – bitte an der Struktur nachzählen.")
+        hinweis = ui.muted(t("H: wie viele H-Atome im Molekül dieses Signal erzeugen. Der Vorschlag stammt aus dem Integral und "
+                             "kann in einem Gemisch falsch sein – bitte an der Struktur nachzählen."))
         lay.addWidget(hinweis)
-        self.mit_standard = QtWidgets.QCheckBox("Mit internem Standard (ergibt zusätzlich die NMR-Ausbeute)")
+        self.mit_standard = QtWidgets.QCheckBox(t("Mit internem Standard (ergibt zusätzlich die NMR-Ausbeute)"))
         lay.addWidget(self.mit_standard)
         self.teil = QtWidgets.QWidget()
         form = QtWidgets.QFormLayout(self.teil)
         form.setContentsMargins(0, 0, 0, 0)
-        self.standard, self.standard_h = signal(form, "Signal des Standards")
-        self.mmol = QtWidgets.QLineEdit(placeholderText="z. B. 0,5")
+        self.standard, self.standard_h = signal(form, t("Signal des Standards"))
+        self.mmol = QtWidgets.QLineEdit(placeholderText=t("z. B. 0,5"))
         self.mmol.textChanged.connect(self._rechne)
-        form.addRow("Menge des Standards in mmol", self.mmol)
+        form.addRow(t("Menge des Standards in mmol"), self.mmol)
         self.welches = QtWidgets.QComboBox()
         self.welches.addItems([name for name, _ in self.theo])
         self.welches.currentIndexChanged.connect(self._rechne)
-        form.addRow("Ausbeute für", self.welches)
+        form.addRow(t("Ausbeute für"), self.welches)
         form.setRowVisible(self.welches, len(self.theo) > 1)
         self.teil.hide()
         lay.addWidget(self.teil)
@@ -65,8 +66,8 @@ class UmsatzDialog(QtWidgets.QDialog):
         self.anzeige.setMinimumHeight(40)
         lay.addWidget(self.anzeige)
         knoepfe = QtWidgets.QDialogButtonBox()
-        self.ok = knoepfe.addButton("Speichern", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        knoepfe.addButton("Abbrechen", QtWidgets.QDialogButtonBox.ButtonRole.RejectRole)
+        self.ok = knoepfe.addButton(t("Speichern"), QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        knoepfe.addButton(t("Abbrechen"), QtWidgets.QDialogButtonBox.ButtonRole.RejectRole)
         knoepfe.accepted.connect(self.accept)
         knoepfe.rejected.connect(self.reject)
         lay.addWidget(knoepfe)
@@ -78,7 +79,7 @@ class UmsatzDialog(QtWidgets.QDialog):
         signale = self.spektren[self.spektrum.currentIndex()].signale
         for wahl in (self.edukt, self.produkt, self.standard):
             wahl.clear()
-            wahl.addItems([f"{s.name}   Integral {umsatz.zahl(s.integral)}" for s in signale])
+            wahl.addItems([t("{name}   Integral {integral}", name=s.name, integral=umsatz.zahl(s.integral)) for s in signale])
             wahl.setCurrentIndex(-1)  # welches Signal wozu gehört, weiß nur der Mensch
         self._rechne()
 
@@ -94,7 +95,7 @@ class UmsatzDialog(QtWidgets.QDialog):
         mit = self.mit_standard.isChecked()
         wahl = [self.edukt, self.produkt] + ([self.standard] if mit else [])
         if any(w.currentIndex() < 0 for w in wahl):
-            meldung = "Bitte die Signale wählen."
+            meldung = t("Bitte die Signale wählen.")
         else:
             name, theo = self.theo[self.welches.currentIndex()] if self.theo else ("", None)
             try:
@@ -119,12 +120,12 @@ class Auswerten(QtWidgets.QWidget):
         self.spektren: list[umsatz.Spektrum] = []
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.umsatz_knopf = ui.button("Umsatz aus NMR …", self._umsatz,
-                                      "Umsatz aus zwei Integralen eines ausgewerteten ¹H-Spektrums, auf Wunsch mit internem Standard")
+        self.umsatz_knopf = ui.button(t("Umsatz aus NMR …"), self._umsatz,
+                                      t("Umsatz aus zwei Integralen eines ausgewerteten ¹H-Spektrums, auf Wunsch mit internem Standard"))
         self.ergebnis = QtWidgets.QLabel(wordWrap=True)
-        self.weg = ui.button("Ergebnis entfernen", self._entferne)
-        self.pruef_knopf = ui.button("Passt zum Produkt?", self._pruefe,
-                                     "Gespeicherte Auswertungen (NMR, IR, HRMS) mit der Struktur des Produkts vergleichen")
+        self.weg = ui.button(t("Ergebnis entfernen"), self._entferne)
+        self.pruef_knopf = ui.button(t("Passt zum Produkt?"), self._pruefe,
+                                     t("Gespeicherte Auswertungen (NMR, IR, HRMS) mit der Struktur des Produkts vergleichen"))
         self.befund = QtWidgets.QLabel(wordWrap=True)
         self.befund.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.dateien: list[Path] = []

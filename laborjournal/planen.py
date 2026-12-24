@@ -11,6 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from . import kern, sprache, suche, syntheseweg
 from .kern import Experiment, Stoff
+from .sprache import t
 
 Qt = QtCore.Qt
 MAX_STUFEN = 10  # shortcut: mehr Stufen werden nicht geplant (ehrlich im Dialog gemeldet), erhöhen, wenn Wege länger sind
@@ -45,9 +46,9 @@ def lies_ziel(text: str, molmasse: float | None) -> float:
         if einheit == "n":
             return wert
         if not molmasse:
-            raise ValueError("Die Molmasse des Produkts fehlt, deshalb lässt sich keine Masse umrechnen. Bitte mmol angeben.")
+            raise ValueError(t("Die Molmasse des Produkts fehlt, deshalb lässt sich keine Masse umrechnen. Bitte mmol angeben."))
         return wert * (1000 if einheit == "g" else 1) / molmasse
-    raise ValueError(f"Nicht lesbar: „{text}“ (Beispiele: 500 mg, 2 mmol)")
+    raise ValueError(t("Nicht lesbar: „{wort}“ (Beispiele: 500 mg, 2 mmol)", wort=text))
 
 
 def skaliert(rows: list[Stoff], faktor: float) -> list[Stoff]:
@@ -60,39 +61,40 @@ def rechne_stufe(s: Stufe) -> None:
     """Füllt ``faktor``, ``rows`` und ``hinweise`` oder ``fehler`` aus ``noetig`` und ``ausbeute``."""
     s.faktor, s.rows, s.hinweise, s.fehler = None, [], [], ""
     if s.noetig is None:
-        s.fehler = "Menge noch unbekannt, weil eine spätere Stufe noch nicht berechnet werden kann."
+        s.fehler = t("Menge noch unbekannt, weil eine spätere Stufe noch nicht berechnet werden kann.")
         return
     if not s.ausbeute:
-        s.fehler = "Bitte die erwartete Ausbeute eintragen."
+        s.fehler = t("Bitte die erwartete Ausbeute eintragen.")
         return
     res = kern.rechne(s.e.rows)
     produkt = res.rows[s.zeile]
     if not produkt.m:
-        s.fehler = "Der Vorlage fehlt die Molmasse des Produkts (Formel eintragen)."
+        s.fehler = t("Der Vorlage fehlt die Molmasse des Produkts (Formel eintragen).")
     elif not res.n_ref:
-        s.fehler = f"Der Vorlage {s.e.id} fehlen Mengen: Der Bezug (1,00 Äq.) braucht eine Einwaage."
+        s.fehler = t("Der Vorlage {id} fehlen Mengen: Der Bezug (1,00 Äq.) braucht eine Einwaage.", id=s.e.id)
     elif not produkt.theo_n:
-        s.fehler = f"Die Vorlage {s.e.id} hat keine Stöchiometrie, aus der sich das Produkt berechnen lässt (Edukt mit Menge nötig)."
+        s.fehler = t("Die Vorlage {id} hat keine Stöchiometrie, aus der sich das Produkt berechnen lässt (Edukt mit Menge nötig).", id=s.e.id)
     if s.fehler:
         return
     s.faktor = s.noetig / (s.ausbeute / 100 * produkt.theo_n)
     s.rows = skaliert(s.e.rows, s.faktor)
     for r, o in zip(s.rows, kern.rechne(s.rows).rows):
         if r.role not in (kern.PRODUKT, kern.LOESUNGSMITTEL) and r.conc is None and o.mass is not None and o.mass < 1:
-            s.hinweise.append(f"{sprache.label(r)}: {ansatz.mass_text(o.mass, sprache.deutsch())} sind kaum genau wägbar, Stammlösung?")
+            s.hinweise.append(t("{name}: {masse} sind kaum genau wägbar, Stammlösung?", name=sprache.label(r),
+                                masse=ansatz.mass_text(o.mass, sprache.deutsch())))
     if s.faktor > GROSS:
-        s.hinweise.append(f"Der Ansatz ist {s.faktor:.0f}-mal größer als die Vorlage: Kühlung und Zugabe bedenken.")
+        s.hinweise.append(t("Der Ansatz ist {n}-mal größer als die Vorlage: Kühlung und Zugabe bedenken.", n=f"{s.faktor:.0f}"))
 
 
 def ausbeute_vorschlag(e: Experiment, zeile: int, andere: list[Experiment], schluessel: str) -> tuple[float | None, str]:
     """Tatsächliche Ausbeute dieser Reaktion, sonst die beste der anderen (nicht fehlgeschlagenen); ohne beides leer."""
     if (y := kern.rechne(e.rows).rows[zeile].yield_pct) is not None:
-        return y, f"aus der Ausbeute von {e.id}"
+        return y, t("aus der Ausbeute von {id}", id=e.id)
     paare = [(y, x) for x in andere if x.status != kern.STATUS[3] and schluessel and (y := syntheseweg.ausbeute(x, schluessel)) is not None]
     if not paare:
         return None, ""
     y, x = max(paare, key=lambda p: p[0])
-    return y, f"beste Ausbeute einer ähnlichen Reaktion ({x.id})"
+    return y, t("beste Ausbeute einer ähnlichen Reaktion ({id})", id=x.id)
 
 
 def _schluessel(x: Experiment, z: int) -> str:
@@ -161,7 +163,7 @@ def lege_an(journal: kern.Journal, stufen: list[Stufe], projekt: str) -> list[Ex
 
 # ------------------------------------------------------------------ Dialog
 def _prozent_text(y: float | None) -> str:
-    return "" if y is None else f"{y:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+    return "" if y is None else sprache.komma(f"{y:.1f}".rstrip("0").rstrip("."))
 
 
 class Dialog(QtWidgets.QDialog):
@@ -169,7 +171,7 @@ class Dialog(QtWidgets.QDialog):
 
     def __init__(self, parent, e: Experiment, journal: kern.Journal) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Ansatz planen")
+        self.setWindowTitle(t("Ansatz planen"))
         self.resize(820, 700)
         self.e, self.journal, self.stufen, self.projekt = e, journal, [], e.projekt
         self.netz = syntheseweg.Netz(syntheseweg.baum(journal, e.projekt))
@@ -183,7 +185,7 @@ class Dialog(QtWidgets.QDialog):
         for i in self.produkte:
             self.produkt.addItem(sprache.label(e.rows[i]), i)
         self.produkt.currentIndexChanged.connect(self._neu_beginnen)
-        self.menge = QtWidgets.QLineEdit(placeholderText="z. B. 500 mg oder 2 mmol")
+        self.menge = QtWidgets.QLineEdit(placeholderText=t("z. B. 500 mg oder 2 mmol"))
         self.menge.textChanged.connect(self._fuelle)
         self.meldung = QtWidgets.QLabel(wordWrap=True)
         self.inhalt = QtWidgets.QVBoxLayout()
@@ -193,19 +195,19 @@ class Dialog(QtWidgets.QDialog):
         rolle.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         rolle.setWidget(blatt)
         self.grenze = ui.muted("")
-        self.anlegen = ui.button("Anlegen", self.accept, "Legt die berechneten Stufen als neue geplante Reaktionen an", primary=True)
+        self.anlegen = ui.button(t("Anlegen"), self.accept, t("Legt die berechneten Stufen als neue geplante Reaktionen an"), primary=True)
         knoepfe = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        knoepfe.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Abbrechen")
+        knoepfe.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText(t("Abbrechen"))
         knoepfe.addButton(self.anlegen, QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         knoepfe.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(f"<b>{html.escape(kern.anzeigename(e, e.id))}</b> ({e.id}) als Vorlage. "
-                                       "Die Vorlage bleibt unverändert.", wordWrap=True))
+        lay.addWidget(QtWidgets.QLabel(t("<b>{name}</b> ({id}) als Vorlage. Die Vorlage bleibt unverändert.",
+                                         name=html.escape(kern.anzeigename(e, e.id)), id=e.id), wordWrap=True))
         zeile = QtWidgets.QHBoxLayout()
         if len(self.produkte) > 1:
-            zeile.addWidget(QtWidgets.QLabel("Produkt"))
+            zeile.addWidget(QtWidgets.QLabel(t("Produkt")))
             zeile.addWidget(self.produkt)
-        zeile.addWidget(QtWidgets.QLabel("Benötigte Menge Produkt"))
+        zeile.addWidget(QtWidgets.QLabel(t("Benötigte Menge Produkt")))
         zeile.addWidget(self.menge, 1)
         lay.addLayout(zeile)
         lay.addWidget(self.meldung)
@@ -231,7 +233,7 @@ class Dialog(QtWidgets.QDialog):
         except ValueError as err:
             self.meldung.setText(f"<span style='color:#b00020'>{html.escape(str(err))}</span>")
             return None
-        self.meldung.setText("" if n else "Bitte die benötigte Menge Produkt eintragen.")
+        self.meldung.setText("" if n else t("Bitte die benötigte Menge Produkt eintragen."))
         return n or None
 
     def _plane(self, noetig: float | None) -> tuple[list[Stufe], bool]:
@@ -255,10 +257,10 @@ class Dialog(QtWidgets.QDialog):
         karte.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         lay = QtWidgets.QVBoxLayout(karte)
         name = sprache.label(st.e.rows[st.zeile])
-        lay.addWidget(QtWidgets.QLabel(f"Stufe {i + 1} von {n}: {name}" if n > 1 else f"{name}", objectName="paneTitle", wordWrap=True))
+        lay.addWidget(QtWidgets.QLabel(t("Stufe {i} von {n}: {name}", i=i + 1, n=n, name=name) if n > 1 else name, objectName="paneTitle", wordWrap=True))
         zeile = QtWidgets.QHBoxLayout()
         if not ziel:
-            haken = QtWidgets.QCheckBox("Diese Stufe mitplanen (aus: Zwischenprodukt ist schon da)", checked=st.mitplanen)
+            haken = QtWidgets.QCheckBox(t("Diese Stufe mitplanen (aus: Zwischenprodukt ist schon da)"), checked=st.mitplanen)
             haken.toggled.connect(lambda an, k=k: ((self.aus.discard(k) if an else self.aus.add(k)), self._baue()))
             zeile.addWidget(haken)
         ansaetze = self.netz.herstellung.get(k, [])
@@ -266,27 +268,27 @@ class Dialog(QtWidgets.QDialog):
             wahl = QtWidgets.QComboBox()
             for x in ansaetze:
                 y = syntheseweg.ausbeute(x, k)
-                wahl.addItem(f"{x.id} · {kern.anzeigename(x)[:30]} · " + ("ohne Ausbeute" if y is None else f"{y:.0f} %")
-                             + (" · fehlgeschlagen" if x.status == kern.STATUS[3] else ""))
+                wahl.addItem(f"{x.id} · {kern.anzeigename(x)[:30]} · " + (t("ohne Ausbeute") if y is None else t("{y} %", y=f"{y:.0f}"))
+                             + (t(" · fehlgeschlagen") if x.status == kern.STATUS[3] else ""))
             wahl.setCurrentIndex(ansaetze.index(st.e))
             wahl.currentIndexChanged.connect(lambda j, k=k, a=ansaetze: (self.wahl.__setitem__(k, a[j]), self.ausbeuten.pop(k, None),
                                                                          self._baue()))
-            zeile.addWidget(QtWidgets.QLabel("Ansatz"))
+            zeile.addWidget(QtWidgets.QLabel(t("Ansatz")))
             zeile.addWidget(wahl)
         elif not ziel:
-            zeile.addWidget(QtWidgets.QLabel(f"Ansatz {st.e.id}"))
+            zeile.addWidget(QtWidgets.QLabel(t("Ansatz {id}", id=st.e.id)))
         zeile.addStretch(1)
         lay.addLayout(zeile)
         karte_ = {"karte": karte}
         if st.mitplanen:
-            ausb = QtWidgets.QLineEdit(_prozent_text(st.ausbeute), placeholderText="z. B. 85")
+            ausb = QtWidgets.QLineEdit(_prozent_text(st.ausbeute), placeholderText=t("z. B. 85"))
             ausb.setMaximumWidth(80)
-            ausb.textEdited.connect(lambda t, k=k: self._ausbeute(k, t))
+            ausb.textEdited.connect(lambda text, k=k: self._ausbeute(k, text))
             quelle = ui.muted("")
             karte_ |= {"ausbeute": ausb, "quelle": quelle}
-            lay.addLayout(ui.row("Erwartete Ausbeute (%)", ausb, quelle, stretch_last=True))
+            lay.addLayout(ui.row(t("Erwartete Ausbeute (%)"), ausb, quelle, stretch_last=True))
             tab = QtWidgets.QTableWidget(0, 5)
-            tab.setHorizontalHeaderLabels(["Stoff", "Masse", "Volumen", "mmol", "Äquivalente"])
+            tab.setHorizontalHeaderLabels([t("Stoff"), t("Masse"), t("Volumen"), "mmol", t("Äquivalente")])
             tab.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
             tab.verticalHeader().setVisible(False)
             tab.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -312,31 +314,33 @@ class Dialog(QtWidgets.QDialog):
         noetig = self._noetig()
         stufen, begrenzt = self._plane(noetig)
         self.stufen = stufen
-        self.grenze.setText(f"Mehr als {MAX_STUFEN} Stufen werden nicht geplant: Der Weg ist hier abgeschnitten." if begrenzt else "")
+        self.grenze.setText(t("Mehr als {n} Stufen werden nicht geplant: Der Weg ist hier abgeschnitten.", n=MAX_STUFEN) if begrenzt else "")
         self.grenze.setVisible(begrenzt)
         for st in stufen:
             kk = self.karten.get(st.schluessel)
             if kk is None:
                 return  # Stufen haben sich geändert, _baue kommt gleich
             if "quelle" in kk:
-                kk["quelle"].setText(f"Vorschlag: {st.herkunft}" if st.herkunft else ("" if st.ausbeute else "Keine Ausbeute bekannt."))
+                kk["quelle"].setText(t("Vorschlag: {herkunft}", herkunft=st.herkunft) if st.herkunft
+                                     else ("" if st.ausbeute else t("Keine Ausbeute bekannt.")))
             kk["text"].setText(self._text(st, noetig))
             if "tabelle" in kk:
                 self._tabelle(kk["tabelle"], st)
         self.anlegen.setEnabled(any(st.mitplanen and st.faktor for st in stufen))
         n = sum(1 for st in stufen if st.mitplanen and st.faktor)
-        self.anlegen.setText("Anlegen" if n < 2 else f"{n} Reaktionen anlegen")
+        self.anlegen.setText(t("Anlegen") if n < 2 else t("{n} Reaktionen anlegen", n=n))
 
     def _text(self, st: Stufe, noetig: float | None) -> str:
         if noetig is None and st.mitplanen:
             return ""
         if not st.mitplanen:
-            return ("Ist schon da" + (f": gebraucht werden {ansatz.sig(st.noetig, 3, sprache.deutsch())} mmol." if st.noetig else "."))
+            return (t("Ist schon da: gebraucht werden {n} mmol.", n=ansatz.sig(st.noetig, 3, sprache.deutsch())) if st.noetig
+                    else t("Ist schon da."))
         zeilen = []
         if st.fehler:
             zeilen.append(f"<span style='color:#b00020'>{html.escape(st.fehler)}</span>")
         elif st.faktor:
-            zeilen.append(f"Faktor gegenüber {st.e.id}: {ansatz.sig(st.faktor, 3, sprache.deutsch())}")
+            zeilen.append(t("Faktor gegenüber {id}: {faktor}", id=st.e.id, faktor=ansatz.sig(st.faktor, 3, sprache.deutsch())))
         zeilen += [html.escape(h) for h in st.hinweise]
         return "<br>".join(zeilen)
 
@@ -353,16 +357,16 @@ class Dialog(QtWidgets.QDialog):
                 continue
             ziel = r is st.rows[st.zeile]
             name = sprache.label(r) + (f" ({kern.loesung(r)})" if r.conc is not None else "") \
-                + (f", Gehalt {r.purity:g} %".replace(".", ",") if r.purity and r.purity < 100 else "")
+                + (t(", Gehalt {x} %", x=sprache.komma(f"{r.purity:g}")) if r.purity and r.purity < 100 else "")
             mmol = st.noetig if ziel else o.n
             masse = st.noetig * o.m if ziel and o.m else o.mass
-            eq = f"erwartet {st.ausbeute:.0f} %" if ziel else (ansatz.eq_text(r, o.eq, sprache.deutsch()) if o.eq is not None else "")
-            werte = [name + (" (Ziel)" if ziel else ""), "" if masse is None else ansatz.mass_text(masse, sprache.deutsch()),
+            eq = t("erwartet {y} %", y=f"{st.ausbeute:.0f}") if ziel else (ansatz.eq_text(r, o.eq, sprache.deutsch()) if o.eq is not None else "")
+            werte = [name + (t(" (Ziel)") if ziel else ""), "" if masse is None else ansatz.mass_text(masse, sprache.deutsch()),
                      "" if ziel or o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch()),
                      "" if mmol is None else ansatz.sig(mmol, 3, sprache.deutsch()), eq]
             tab.insertRow(tab.rowCount())
-            for c, t in enumerate(werte):
-                tab.setItem(tab.rowCount() - 1, c, QtWidgets.QTableWidgetItem(t))
+            for c, wert in enumerate(werte):
+                tab.setItem(tab.rowCount() - 1, c, QtWidgets.QTableWidgetItem(wert))
         tab.resizeColumnsToContents()
         tab.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         tab.resizeRowsToContents()

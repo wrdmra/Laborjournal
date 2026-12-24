@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 from peakwerk import ansatz, ui
 
 from . import auswertung, kern
+from .sprache import merke, t
 from .suche import _mol
 
 Qt = QtCore.Qt
@@ -118,9 +119,9 @@ def _schmelzpunkt(r: kern.Stoff) -> tuple[str, str]:
     if r.schmelzpunkt.strip():
         return DA, r.schmelzpunkt.strip()
     aussehen = r.aussehen.lower()
-    if re.search(r"fest|pulver|kristall|solid|nadeln|plättchen", aussehen):
+    if re.search(r"fest|pulver|kristall|nadeln|plättchen|solid|powder|crystal|needle|platelet|flakes", aussehen):  # de
         return FEHLT, ""
-    if re.search(r"öl|flüssig|sirup|\boil", aussehen):
+    if re.search(r"öl|flüssig|sirup|\boil|liquid|syrup", aussehen):  # de
         return UNNOETIG, ""
     if m := re.match(r"\s*([-−]?\d+(?:,\d+)?)", r.smp_lit):
         return (UNNOETIG, "") if float(m[1].replace("−", "-").replace(",", ".")) <= 25 else (FEHLT, "")
@@ -132,7 +133,7 @@ def pruefe(e: kern.Experiment, dateien: list[Path], unter: str = "") -> Zeile:
     produkte = [(r, o) for r, o in zip(e.rows, kern.rechne(e.rows).rows) if r.role == kern.PRODUKT]
     zellen = {"produkt": (DA if produkte and all(_mol(r.smiles) is not None for r, _ in produkte) else FEHLT, "")}
     ausbeuten = [o.yield_pct for _, o in produkte]
-    zellen["ausbeute"] = ((DA, ", ".join(f"{y:.0f} %" for y in ausbeuten))
+    zellen["ausbeute"] = ((DA, ", ".join(t("{y} %", y=f"{y:.0f}") for y in ausbeuten))
                           if ausbeuten and None not in ausbeuten else (FEHLT, ""))
     smp = [_schmelzpunkt(r) for r, _ in produkte] or [(UNKLAR, "")]
     schlecht = next((s for z in (FEHLT, UNKLAR) for s in smp if s[0] == z), None)
@@ -158,13 +159,14 @@ def sammle(journal: kern.Journal, reihe: list[tuple[str, kern.Experiment]]) -> t
 
 
 # ------------------------------------------------------------------ Seite
-KOEPFE = ("Ansatz", "Produkt", "Ausbeute", "¹H-NMR", "¹³C-NMR", "HRMS", "IR\n(freiwillig)", "Schmelz-\npunkt", "Durch-\nführung")
-ANZEIGE = {DA: "✓", FEHLT: "✗ fehlt", UNKLAR: "✗ fehlt?", ROH: "✗ nicht\nausgewertet", UNNOETIG: "– flüssig",
-           UNLESBAR: "✗ nicht\nlesbar"}
+KOEPFE = (merke("Ansatz"), merke("Produkt"), merke("Ausbeute"), merke("¹H-NMR"), merke("¹³C-NMR"), "HRMS", merke("IR\n(freiwillig)"),
+          merke("Schmelz-\npunkt"), merke("Durch-\nführung"))
+ANZEIGE = {DA: "✓", FEHLT: merke("✗ fehlt"), UNKLAR: merke("✗ fehlt?"), ROH: merke("✗ nicht\nausgewertet"), UNNOETIG: merke("– flüssig"),
+           UNLESBAR: merke("✗ nicht\nlesbar")}
 ERKLAERUNG = {
-    UNKLAR: "Ob das Produkt fest oder flüssig ist, ist nicht bekannt. Bitte Aussehen oder Schmelzpunkt beim Produkt eintragen.",
-    ROH: "Eine Datei ist da, aber keine gespeicherte Auswertung (NMR: Signale; HRMS: Formel und m/z mit drei Nachkommastellen).",
-    UNLESBAR: "Die gespeicherte Datei lässt sich nicht lesen.", UNNOETIG: "Flüssiges Produkt, kein Schmelzpunkt nötig."}
+    UNKLAR: merke("Ob das Produkt fest oder flüssig ist, ist nicht bekannt. Bitte Aussehen oder Schmelzpunkt beim Produkt eintragen."),
+    ROH: merke("Eine Datei ist da, aber keine gespeicherte Auswertung (NMR: Signale; HRMS: Formel und m/z mit drei Nachkommastellen)."),
+    UNLESBAR: merke("Die gespeicherte Datei lässt sich nicht lesen."), UNNOETIG: merke("Flüssiges Produkt, kein Schmelzpunkt nötig.")}
 BILD = QtCore.QSize(84, 60)
 
 
@@ -198,28 +200,28 @@ class Seite(QtWidgets.QWidget):
         self.zeilen: list[Zeile] = []
         self.stand = QtWidgets.QLabel(objectName="abschnitt", wordWrap=True)
         self.ohne = QtWidgets.QLabel(objectName="muted", wordWrap=True)
-        self.nur = QtWidgets.QCheckBox("Nur unvollständige zeigen")
+        self.nur = QtWidgets.QCheckBox(t("Nur unvollständige zeigen"))
         self.nur.toggled.connect(self._filtere)
         self.tabelle = QtWidgets.QTableWidget(0, len(KOEPFE))
-        t = self.tabelle
-        t.setHorizontalHeaderLabels(KOEPFE)
-        t.verticalHeader().hide()
-        t.setEditTriggers(t.EditTrigger.NoEditTriggers)
-        t.setSelectionMode(t.SelectionMode.NoSelection)
-        t.setVerticalScrollMode(t.ScrollMode.ScrollPerPixel)
-        t.setIconSize(BILD)
-        t.setCursor(Qt.CursorShape.PointingHandCursor)
-        kopf = t.horizontalHeader()
+        tab = self.tabelle
+        tab.setHorizontalHeaderLabels([t(k) for k in KOEPFE])
+        tab.verticalHeader().hide()
+        tab.setEditTriggers(tab.EditTrigger.NoEditTriggers)
+        tab.setSelectionMode(tab.SelectionMode.NoSelection)
+        tab.setVerticalScrollMode(tab.ScrollMode.ScrollPerPixel)
+        tab.setIconSize(BILD)
+        tab.setCursor(Qt.CursorShape.PointingHandCursor)
+        kopf = tab.horizontalHeader()
         kopf.setMinimumSectionSize(62)
         kopf.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         kopf.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        t.cellClicked.connect(self._klick)
-        t.cellActivated.connect(self._klick)  # Eingabetaste
+        tab.cellClicked.connect(self._klick)
+        tab.cellActivated.connect(self._klick)  # Eingabetaste
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addLayout(ui.row(ui.button("Zurück zur Übersicht", self.zurueck.emit), self.nur, stretch_last=False))
+        lay.addLayout(ui.row(ui.button(t("Zurück zur Übersicht"), self.zurueck.emit), self.nur, stretch_last=False))
         lay.addWidget(self.stand)
         lay.addWidget(self.ohne)
-        lay.addWidget(t, 1)
+        lay.addWidget(tab, 1)
 
     def lade(self, journal: kern.Journal, reihe: list[tuple[str, kern.Experiment]]) -> None:
         self.lauf += 1
@@ -227,13 +229,13 @@ class Seite(QtWidgets.QWidget):
         self.zeilen = []
         self.tabelle.setRowCount(0)
         self.ohne.hide()
-        self.stand.setText("Wird zusammengestellt …")
+        self.stand.setText(t("Wird zusammengestellt …"))
 
         def fertig(ergebnis) -> None:
             if lauf != self.lauf:
                 return
             if isinstance(ergebnis, Exception):
-                self.stand.setText(f"Die Übersicht ließ sich nicht erstellen: {ergebnis}")
+                self.stand.setText(t("Die Übersicht ließ sich nicht erstellen: {err}", err=ergebnis))
             else:
                 self.zeige(*ergebnis)
 
@@ -242,25 +244,24 @@ class Seite(QtWidgets.QWidget):
     def zeige(self, zeilen: list[Zeile], fehlgeschlagen: list[str]) -> None:
         self.zeilen = zeilen
         n, voll = len(zeilen), sum(z.vollstaendig for z in zeilen)
-        self.stand.setText("In diesem Projekt gibt es keine Reaktion zum Abgeben." if not n
-                           else f"{voll} von 1 Reaktion ist vollständig." if n == 1
-                           else f"{voll} von {n} Reaktionen ist vollständig." if voll == 1
-                           else f"{voll} von {n} Reaktionen sind vollständig.")
-        self.ohne.setText(f"Fehlgeschlagene Reaktionen zählen nicht mit: {', '.join(fehlgeschlagen)}.")
+        self.stand.setText(t("In diesem Projekt gibt es keine Reaktion zum Abgeben.") if not n
+                           else t("{voll} von 1 Reaktion ist vollständig.", voll=voll) if n == 1
+                           else t("{voll} von {n} Reaktionen ist vollständig.", voll=voll, n=n) if voll == 1
+                           else t("{voll} von {n} Reaktionen sind vollständig.", voll=voll, n=n))
+        self.ohne.setText(t("Fehlgeschlagene Reaktionen zählen nicht mit: {liste}.", liste=", ".join(fehlgeschlagen)))
         self.ohne.setVisible(bool(fehlgeschlagen))
-        t = self.tabelle
-        t.setRowCount(n)
+        self.tabelle.setRowCount(n)
         for i, z in enumerate(zeilen):
-            ansatz_text = "\n".join(filter(None, (z.id, "" if z.status == kern.STATUS[2] else f"Status: {z.status}", z.name, z.unter)))
-            self._zelle(i, 0, ansatz_text).setToolTip(f"{ansatz_text}\nKlick öffnet die Reaktion")
+            ansatz_text = "\n".join(filter(None, (z.id, "" if z.status == kern.STATUS[2] else t("Status: {status}", status=t(z.status)), z.name, z.unter)))
+            self._zelle(i, 0, ansatz_text).setToolTip(t("{ansatz}\nKlick öffnet die Reaktion", ansatz=ansatz_text))
             for spalte, art in enumerate(SPALTEN, 1):
                 zustand, wert = z.zellen[art]
-                text = f"✓\n{wert}" if wert else ANZEIGE[zustand]
+                text = f"✓\n{wert}" if wert else t(ANZEIGE[zustand])
                 if art == "ir" and zustand == FEHLT:
-                    text = "– fehlt"
+                    text = t("– fehlt")
                 item = self._zelle(i, spalte, text)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                item.setToolTip(ERKLAERUNG.get(zustand, wert))
+                item.setToolTip(t(ERKLAERUNG[zustand]) if zustand in ERKLAERUNG else wert)
                 if zustand not in (DA, UNNOETIG) and art != "ir":
                     schrift = item.font()
                     schrift.setBold(True)
@@ -271,7 +272,7 @@ class Seite(QtWidgets.QWidget):
                     item.setData(Qt.ItemDataRole.DecorationRole, bild)
                     mehr = len(z.smiles) - 1
                     item.setText(("✓" if zustand == DA else "✗") + (f" +{mehr}" if mehr else ""))
-        t.resizeRowsToContents()
+        self.tabelle.resizeRowsToContents()
         self._filtere()
 
     def _zelle(self, zeile: int, spalte: int, text: str) -> QtWidgets.QTableWidgetItem:

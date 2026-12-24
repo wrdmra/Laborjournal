@@ -17,7 +17,8 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    und Reaktionen hinein, beliebig tief. Verschieben durch Ziehen, Umbenennen und Löschen per Rechtsklick. Gespeichert
    wird laufend von selbst.
 2. In der Reaktion **+ Edukt**, **+ Reagenz**, **+ Produkt** … anklicken und Name, CAS-Nummer, PubChem-CID, SMILES oder
-   Summenformel eingeben oder die Struktur zeichnen. Bei Namen und Nummern wird nur dieser Text an PubChem gesendet.
+   Summenformel eingeben oder die Struktur zeichnen. Bei Namen und Nummern wird nur dieser Text an PubChem gesendet; kennt
+   PubChem einen deutschen Namen wie „Essigsäure“ nicht, wird er bei Wikidata nachgeschlagen.
    Schon verwendete Stoffe stehen darunter zur Auswahl, auch Lösungen mit ihrer Konzentration.
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
 4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
@@ -26,22 +27,26 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    anderen Stoffe um. Weitere Edukte beginnen ebenfalls mit 1 Äquivalent. Beim Produkt ergibt die isolierte Masse die Ausbeute.
 5. **Lösungen** wie n-BuLi 2,5 M in Hexan: Doppelklick auf den Stoff, Konzentration und Lösungsmittel eintragen, dann
    die Äquivalente. Das nötige Volumen wird berechnet, und die Lösung wird beim nächsten Mal vorgeschlagen.
-6. **Protokoll:** Schritt aus der Liste wählen (Rühren, Refluxieren, Kristallisieren lassen …) oder eintippen, Temperatur dazu, **Timer starten**, später **Stopp**. Zeiten lassen sich nachträglich
-   ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem Programm weiter.
+6. **Durchführung** folgt direkt auf die Stoffe. Zieht man eine Datei in das Textfeld, landet sie bei der Analytik.
+   **+ DC** und **+ Zeitschritt** darunter blenden die beiden Abschnitte erst bei Bedarf ein; mit Einträgen sind sie immer
+   sichtbar. Zeitschritt: aus der Liste wählen (Rühren, Refluxieren …) oder eintippen, Temperatur dazu, **Timer starten**,
+   später **Stopp**. Zeiten lassen sich nachträglich ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem
+   Programm weiter.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
    Laborjournal. Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
    und Text für den Experimentalteil blendet **Seitenleiste** ein. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
 8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und
    entweder nur die Reaktion oder alles mit Einwaagen und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
-   bleiben beim alten Ansatz; übernommene Protokollschritte beginnen mit **Starten**.
-9. **Literatur:** DOI, Link oder freie Angabe eintragen. Zu einer DOI holt das Programm Autoren, Titel und Zeitschrift von
-   Crossref; ein Klick öffnet die Arbeit.
-10. **Sicherheit:** Zu Stoffen mit PubChem-Nummer holt das Programm Signalwort, H- und P-Sätze (gesendet wird nur die
-    Nummer) und zeigt die H-Sätze auf Deutsch. Ohne Einstufung steht „Ungeklärt“; dann die H-Sätze aus dem Sicherheitsdatenblatt
-    per Doppelklick auf den Stoffnamen eintragen, sie werden für das nächste Mal gemerkt.
+   bleiben beim alten Ansatz; übernommene Zeitschritte beginnen mit **Starten**.
+9. **Literatur** steht oben: DOI, Link oder freie Angabe in die Zeile **+ Literatur** einfügen und Enter drücken. Zu einer
+   DOI holt das Programm Autoren, Titel und Zeitschrift von Crossref; ein Klick öffnet die Arbeit.
+10. **Sicherheit** ist eine Zeile ganz oben: Sie nennt die Stoffe mit Gefahr, Achtung oder „Ungeklärt“ und deine
+    Schutzmaßnahmen. Ein Klick klappt H- und P-Sätze und das Eingabefeld auf. Zu Stoffen mit PubChem-Nummer holt das
+    Programm Signalwort, H- und P-Sätze (gesendet wird nur die Nummer). Ohne Einstufung die H-Sätze aus dem
+    Sicherheitsdatenblatt per Doppelklick auf den Stoffnamen eintragen; sie werden für das nächste Mal gemerkt.
     Im Bericht steht davon nichts.
-11. **Wecker nach …** beim Timer: `30 min` oder `1,5 h`. Das Programm meldet sich, solange es offen ist.
-12. **DC eintragen:** Laufmittel, Detektion, Rf-Werte, Ergebnis. Fotos in die Analytik ziehen oder mit **Bild einfügen** aus der
+11. **Wecker nach …** beim Timer: `30 min` oder `1,5 h` (höchstens 30 Tage). Das Programm meldet sich, solange es offen ist.
+12. **+ DC:** Laufmittel, Detektion, Rf-Werte, Ergebnis. Fotos in die Analytik ziehen oder mit **Bild einfügen** aus der
     Zwischenablage holen; sie erscheinen klein auf der Seite und im Bericht.
 13. **Skalieren …** vervielfacht alle eingetragenen Mengen. Aussehen und Schmelzpunkt des Produkts sowie Hersteller und
     Charge stehen unter **Bearbeiten …**.

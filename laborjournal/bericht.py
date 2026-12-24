@@ -1,4 +1,4 @@
-"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Protokoll, DC, Durchführung, Analytik mit Fotos."""
+"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Zeitschritte, DC, Durchführung, Analytik mit Fotos."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
                (30, 14, 14, 14, 14, 14))]
         b += [("text", f"{name(r)}: {merkmale(r)}") for r in e.rows if r.role == kern.PRODUKT and merkmale(r)]
     if e.schritte:
-        b += [("kopf", "Protokoll"),
+        b += [("kopf", "Zeitschritte"),
               ("tabelle", [["Schritt", "Temperatur", "Start", "Ende", "Dauer (h:min:s)"],
                            *([s.text, s.temperatur, zeitpunkt(s.start), zeitpunkt(s.ende) or ("läuft" if s.start else ""), s.dauer()]
                              for s in e.schritte)], (34, 14, 19, 19, 14))]

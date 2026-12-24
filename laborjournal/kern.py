@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import urllib.parse
 import uuid
 import zipfile
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -157,7 +158,7 @@ class Schritt:
 
     def abgelaufen(self) -> bool:
         return bool(self.soll and self.start and not self.ende
-                    and datetime.now().astimezone() - datetime.fromisoformat(self.start) >= timedelta(seconds=self.soll))
+                    and (datetime.now().astimezone() - datetime.fromisoformat(self.start)).total_seconds() >= self.soll)
 
 
 def uhr(s: int) -> str:
@@ -175,7 +176,10 @@ def lies_dauer(text: str) -> int:
     teil = r"(\d+(?:\.\d+)?)\s*(sek|s|min|h|std|d)\b\.?\s*"
     if t and not re.fullmatch(f"(?:{teil})+", t):
         raise ValueError(f"Dauer nicht lesbar: „{text}“ (Beispiele: 30 min, 1,5 h, 1 h 30 min)")
-    return round(sum(float(z) * faktor[e] for z, e in re.findall(teil, t)))
+    sekunden = sum(float(z) * faktor[e] for z, e in re.findall(teil, t))
+    if sekunden > 30 * 86400:  # Vertipper wie „9999999 d“
+        raise ValueError(f"Wecker höchstens 30 Tage: „{text}“")
+    return round(sekunden)
 
 
 @dataclass
@@ -216,6 +220,26 @@ class Literatur:
     @property
     def doi(self) -> str:
         return self.link.removeprefix("https://doi.org/") if self.link.startswith("https://doi.org/") else ""
+
+
+WIKIDATA = "https://www.wikidata.org/w/api.php?format=json&action="
+
+
+def deutsch_cid(name: str, fetch) -> int | None:
+    """PubChem-Nummer zu einem deutschen Stoffnamen über Wikidata; PubChem selbst kennt „Essigsäure“ nicht.
+    Nur genau passende Namen oder Zweitnamen zählen: lieber nichts als der falsche Stoff."""
+    antwort = json.loads(fetch(WIKIDATA + "wbsearchentities&language=de&uselang=de&type=item&limit=7&search="
+                               + urllib.parse.quote(name, safe="")))
+    ids = [t["id"] for t in antwort["search"] if t.get("match", {}).get("text", "").casefold() == name.casefold()]
+    if not ids:
+        return None
+    eintraege = json.loads(fetch(WIKIDATA + "wbgetentities&props=claims&ids=" + "%7C".join(ids)))["entities"]
+    for i in ids:  # Reihenfolge der Suche: bester Treffer zuerst
+        cids = [int(a["mainsnak"]["datavalue"]["value"]) for a in eintraege[i].get("claims", {}).get("P662", [])
+                if a.get("rank") != "deprecated" and "datavalue" in a["mainsnak"]]
+        if cids:
+            return min(cids)  # die kleinste Nummer ist der Stammeintrag, nicht Isotope oder Sonderformen
+    return None
 
 
 def zitat(antwort: str) -> str:
@@ -284,6 +308,7 @@ class Journal:
             try:
                 e = Experiment.from_dict(json.loads(f.read_text(encoding="utf-8")))
                 e.id = f.parent.name
+                datetime.fromisoformat(e.angelegt)  # sonst bräche später die ganze Liste ab
                 self.experimente[e.id] = e
             except (OSError, ValueError, TypeError, AttributeError) as err:
                 self.fehler.append(f"{f}: {err}")
@@ -394,7 +419,8 @@ class Journal:
 
     def loesche(self, e: Experiment) -> None:
         (self.ordner / "Papierkorb").mkdir(exist_ok=True)
-        shutil.move(self._basis / e.id, self.ordner / "Papierkorb" / e.id)
+        # umbenennen statt shutil.move: ist eine Datei noch geöffnet, bleibt alles am Platz statt halb kopiert und halb gelöscht
+        os.rename(self._basis / e.id, self.ordner / "Papierkorb" / e.id)
         del self.experimente[e.id]
 
     # -------------------------------------------------------------- Messdaten
@@ -424,7 +450,7 @@ class Journal:
     def entferne_datei(self, e: Experiment, datei: Path) -> None:
         korb = self.ordner / "Papierkorb" / f"{e.id}-Daten-{datetime.now():%Y%m%d-%H%M%S-%f}"
         korb.mkdir(parents=True)
-        shutil.move(datei, korb / datei.name)
+        os.rename(datei, korb / datei.name)
         auswertung = self._basis / e.id / "Auswertung" / f"{datei.name}.aprog"
         if auswertung.exists():
             shutil.move(auswertung, korb / auswertung.name)

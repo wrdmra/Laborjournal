@@ -63,7 +63,8 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 15. **Status** (unter dem Suchfeld) zeigt nur geplante, laufende, abgeschlossene oder fehlgeschlagene Reaktionen. Ein
     gelber Kasten nennt, wonach gefiltert ist; **Alle anzeigen** hebt alles auf. Die offene Reaktion bleibt immer in der Liste.
 16. In der Übersicht steht bei jeder Reaktion die isolierte **Ausbeute**, sobald die Masse des Produkts eingetragen ist.
-17. **Struktur …** neben dem Suchfeld: Molekül oder Teilstruktur zeichnen. Die Übersicht zeigt alle Reaktionen, in denen
+17. **Struktursuche** neben dem Suchfeld durchsucht das Journal nach einem gezeichneten Molekül: Molekül oder Teilstruktur
+    zeichnen, **Suchen** drücken. Die Übersicht zeigt alle Reaktionen, in denen
     sie vorkommt, mit der Rolle (Edukt, Produkt …), genaue Treffer zuerst. Stereochemie zählt dabei nicht; Stoffe ohne
     Struktur (nur Summenformel) werden nicht gefunden. **Struktursuche beenden** steht im gelben Kasten.
 18. **Vergleichen:** in der Übersicht mit Strg- oder Umschalt-Klick mehrere Reaktionen markieren und **Vergleichen**
@@ -72,6 +73,14 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 19. **Ganze Arbeit abgeben:** Rechtsklick auf ein Projekt → **Projektbericht** (alle Reaktionen samt Unterprojekten, je
     Reaktion eine neue Seite) oder **Experimentalteil als Word** wie in Abschlussarbeit oder Publikation; diesen gibt es auch
     im **Menü** für eine einzelne Reaktion. Fehlgeschlagene Reaktionen und solche ohne Produkt lässt er aus und nennt sie.
+20. **Tastenkürzel** (stehen auch im Menü): **Strg+N** neue Reaktion im aktuellen Projekt, **Strg+F** Suchfeld,
+    **Strg+D** duplizieren, **Alt+Links** zurück (Spektrum → Reaktion → Übersicht). **Esc** tut dasselbe, außer beim Tippen
+    und im Spektrum (dort schaltet es auf Zoom zurück).
+21. **Menü → Papierkorb …** zeigt gelöschte Reaktionen und entfernte Messungen; **Zurückholen** legt sie wieder an ihren
+    Platz. Überschrieben wird dabei nichts: Ist die Nummer oder der Dateiname inzwischen vergeben, gibt es eine neue bzw.
+    „(2)“. Gibt es das Projekt nicht mehr, liegt die Reaktion ohne Projekt.
+22. Ohne eigenen Namen heißt eine Reaktion in den Listen und Berichten nach dem Produkt („Synthese von …“), sonst nach dem
+    Edukt. Im Namensfeld steht das grau als Vorschlag; gespeichert wird nur, was du eintippst.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -94,6 +103,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

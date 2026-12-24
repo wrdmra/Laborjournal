@@ -12,6 +12,7 @@ import shutil
 import urllib.parse
 import uuid
 import zipfile
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -428,7 +429,37 @@ class Experiment:
         return schema.svg(self.rows, rechne(self.rows), self.temperatur, self.zeit)
 
 
+def vorschlag(e: Experiment) -> str:
+    """Name für die Anzeige, solange keiner eingetragen ist: nach dem Produkt, sonst dem Edukt. Wird nie gespeichert."""
+    for rolle, text in ((PRODUKT, "Synthese von"), (EDUKT, "Umsetzung von")):
+        for r in e.rows:
+            if r.role == rolle and (stoff := r.name.strip() or r.formula.strip()):
+                return f"{text} {stoff}"
+    return ""
+
+
+def anzeigename(e: Experiment, sonst: str = "Ohne Namen") -> str:
+    return e.name or vorschlag(e) or sonst
+
+
 # ------------------------------------------------------------------ Ablage
+MARKE = "geloescht.json"  # liegt neben Gelöschtem im Papierkorb: wann und von welcher Reaktion
+
+
+def _markiere(korb: Path, e: Experiment, **mehr) -> None:
+    with suppress(OSError):  # das Löschen selbst ist schon geschehen; ohne Marke gilt die Ordnerzeit
+        write_text(korb / MARKE, json.dumps({"zeit": jetzt(), "angelegt": e.angelegt, **mehr}, ensure_ascii=False))
+
+
+def freier_name(ziel_dir: Path, name: str, ordner: bool) -> Path:
+    """``ziel_dir / name``, bei Bedarf mit „(2)“ …: nie etwas überschreiben."""
+    ziel, n = ziel_dir / name, 2
+    while ziel.exists():
+        ziel = ziel_dir / (f"{name} ({n})" if ordner else f"{Path(name).stem} ({n}){Path(name).suffix}")
+        n += 1
+    return ziel
+
+
 def stand_zeit(p: Path) -> datetime:
     return datetime.strptime(p.stem, "%Y%m%d-%H%M%S")
 
@@ -500,10 +531,14 @@ class Journal:
     def ist_leer(self, p: Projekt) -> bool:
         return not (any(q.eltern == p.id for q in self.projekte) or any(e.projekt == p.id for e in self.experimente.values()))
 
-    def neu(self, name: str = "", projekt: str = "", **felder) -> Experiment:
+    def freie_nummer(self) -> str:
+        """Nächste Nummer; auch die im Papierkorb bleiben vergeben."""
         nummern = [int(m[1]) for d in (self._basis, self.ordner / "Papierkorb") if d.is_dir()
                    for p in d.iterdir() if (m := re.match(r"LJ-(\d+)", p.name))]
-        e = Experiment(f"LJ-{max(nummern, default=0) + 1:03d}", name, projekt=projekt, **felder)
+        return f"LJ-{max(nummern, default=0) + 1:03d}"
+
+    def neu(self, name: str = "", projekt: str = "", **felder) -> Experiment:
+        e = Experiment(self.freie_nummer(), name, projekt=projekt, **felder)
         (self._basis / e.id).mkdir()
         self.speichere(e)
         self.experimente[e.id] = e
@@ -581,6 +616,7 @@ class Journal:
         (self.ordner / "Papierkorb").mkdir(exist_ok=True)
         # umbenennen statt shutil.move: ist eine Datei noch geöffnet, bleibt alles am Platz statt halb kopiert und halb gelöscht
         os.rename(self._basis / e.id, self.ordner / "Papierkorb" / e.id)
+        _markiere(self.ordner / "Papierkorb" / e.id, e)
         del self.experimente[e.id]
 
     # -------------------------------------------------------------- Messdaten
@@ -600,10 +636,7 @@ class Journal:
         ziel_dir.mkdir(exist_ok=True)
         # Bruker nennt seine Ordner nur „1“, „10“ …: Probenname davor
         name = f"{quelle.parent.name}_{quelle.name}" if quelle.is_dir() and quelle.name.isdigit() else quelle.name
-        ziel, n = ziel_dir / name, 2
-        while ziel.exists():
-            ziel = ziel_dir / (f"{name} ({n})" if quelle.is_dir() else f"{Path(name).stem} ({n}){Path(name).suffix}")
-            n += 1
+        ziel = freier_name(ziel_dir, name, quelle.is_dir())
         (shutil.copytree if quelle.is_dir() else shutil.copy2)(quelle, ziel)
         return ziel
 
@@ -614,9 +647,9 @@ class Journal:
         auswertung = self._basis / e.id / "Auswertung" / f"{datei.name}.aprog"
         if auswertung.exists():
             shutil.move(auswertung, korb / auswertung.name)
-        elif (nmr := auswertung.with_name(NMR_AUSWERTUNG)).exists():
+        if (nmr := auswertung.with_name(NMR_AUSWERTUNG)).exists():
             shutil.copy2(nmr, korb)  # gilt für alle NMR-Spektren; beim nächsten Speichern fehlt das entfernte darin
-        e.analysen.pop(datei.name, None)
+        _markiere(korb, e, bezeichnung=e.analysen.pop(datei.name, ""))
 
 
 # ------------------------------------------------------------------ Backup

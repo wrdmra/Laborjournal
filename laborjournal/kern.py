@@ -37,6 +37,7 @@ class Stoff(ansatz.Row):
     """Zeile der Reaktion; ohne Mengen auch Vorschlag für die nächste (``molekuele.json``). ``conc``/``solvent``: Lösung, z. B. 2,5 M in Hexan."""
     cas: str = ""
     solvent: str = ""
+    name_auto: str = ""  # aus der Struktur gebildeter Name; gekennzeichnet, solange ``name`` noch so lautet
     ref: bool = False  # Bezug (1,00 Äq.)
     herkunft: str = ""  # Hersteller, Charge
     aussehen: str = ""  # Produkt
@@ -159,9 +160,22 @@ def cactus(s: Stoff, was: str, fetch) -> list[str]:
     return [] if "<" in antwort else list(dict.fromkeys(z.strip() for z in antwort.splitlines() if z.strip()))
 
 
-def hole_name(s: Stoff, url: str, fetch) -> tuple[str, int | None]:
-    """Name und PubChem-Nummer, erst von PubChem (``url`` aus ``namensfrage``), sonst von CACTUS (ohne Nummer).
-    ``LookupError``: beide kennen ihn nicht; ``ConnectionError``: eine Quelle antwortet nicht, später noch einmal."""
+def bilde_name(s: Stoff) -> str:
+    """Englischer Name nach den IUPAC-Regeln, ohne Netz aus der Struktur gebildet (NISPO); leer, wenn das nicht geht."""
+    # shortcut: über 70 Atome (ohne H) kein Name, weil die Rechnung hier nicht abzubrechen ist
+    if not s.smiles.strip() or mol.mol(mol.parse_local(s.smiles, "smiles")).GetNumHeavyAtoms() > 70:
+        return ""
+    try:
+        from nispo import smiles_to_iupac
+    except ImportError:
+        return ""
+    # ohne Zeitgrenze: sonst startet NISPO sys.executable neu, im gebauten Programm also ein zweites Laborjournal
+    return smiles_to_iupac(s.smiles, timeout_seconds=None)
+
+
+def hole_name(s: Stoff, url: str, fetch) -> tuple[str, int | None, str]:
+    """(``name``, ``cid``, ``name_auto``): erst von PubChem (``url`` aus ``namensfrage``), dann von CACTUS (ohne Nummer), sonst
+    aus der Struktur gebildet. ``LookupError``: nichts davon ging; ``ConnectionError``: eine Quelle antwortet nicht, später noch einmal."""
     fund = stoerung = None
     try:
         fund = lies_name(fetch(url), s)
@@ -170,10 +184,14 @@ def hole_name(s: Stoff, url: str, fetch) -> tuple[str, int | None]:
     except (LookupError, ValueError):
         pass
     if fund:
-        return fund
+        return *fund, ""
     if namen := cactus(s, "iupac_name", fetch):
-        return namen[0], None
-    raise stoerung or LookupError(url)
+        return namen[0], None, ""
+    if stoerung:
+        raise stoerung
+    if name := bilde_name(s):
+        return name, None, name
+    raise LookupError(url)
 
 
 _EINHEITEN = {

@@ -39,6 +39,7 @@ EN: dict[str, str] = {
     "Zeit": "Time",
     "Bleibt das Feld leer, gilt, was sich aus den Zeitschritten ergibt (grau).":
         "If left empty, the value follows from the timed steps (shown in gray).",
+    "Name automatisch aus der Struktur gebildet": "Name generated automatically from the structure",
     "Name wird gesucht …": "Looking up the name…",
     "PubChem antwortet gerade nicht, neuer Versuch folgt (oder Name eintragen: Doppelklick)":
         "PubChem is not responding, will retry (or double-click to enter a name)",

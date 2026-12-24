@@ -887,6 +887,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         else:
             zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
                       "" if s.name.strip() else t(self.namensstand.get((s.smiles, s.formula), "Name eintragen: Doppelklick")),
+                      t("Name automatisch aus der Struktur gebildet") if s.name and s.name == s.name_auto else "",
                       "" if s.density is None else komma(f"ρ {s.density:g} g/mL")
                       + (t(" (Temperatur unbekannt)") if "Temperatur nicht genannt" in s.density_source else ""),  # de
                       "" if s.purity is None else t("Gehalt {x} %", x=komma(f"{s.purity:g}")),
@@ -2870,12 +2871,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._gefragt.discard(url)
         passt = lambda x: not x.name.strip() and (x.smiles, x.formula) == (gesucht.smiles, gesucht.formula)  # noqa: E731
         for x in filter(passt, self.journal.molekuele):
-            x.name, x.cid = antwort
+            x.name, x.cid, x.name_auto = antwort
             self._molekuele_ungespeichert = True
         self._merke()
         zeilen = [x for x in (self.e.rows if self.e else ()) if passt(x)]
         for x in zeilen:
-            x.name, x.cid = antwort
+            x.name, x.cid, x.name_auto = antwort
         if zeilen:
             self.tabelle._fertig(self.tabelle.gewaehlt())
 

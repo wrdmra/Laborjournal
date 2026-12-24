@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1836,11 +1836,15 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.syntheseseite = syntheseseite.Seite(schemabild, Auswahl)
         self.syntheseseite.zurueck.connect(self._zeige_uebersicht)
         self.syntheseseite.oeffnen.connect(self._oeffne)
+        self.abgabe = abgabe.Seite()
+        self.abgabe.zurueck.connect(self._zeige_uebersicht)
+        self.abgabe.oeffnen.connect(self._oeffne)
         self.start = QtWidgets.QStackedWidget()
         self.start.addWidget(leer)
         self.start.addWidget(uebersicht_seite)
         self.start.addWidget(self.vergleich)
         self.start.addWidget(self.syntheseseite)
+        self.start.addWidget(self.abgabe)
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(self.start)
         self.seiten.addWidget(seite)
@@ -2159,6 +2163,22 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.start.setCurrentWidget(self.syntheseseite)
         self.klicksperre.starte()
 
+    # -------------------------------------------------------------- Fertig zum Abgeben?
+    def zeige_abgabe(self, p: kern.Projekt) -> None:
+        self._zu_projekt(p.id)  # erst schließen, wie beim Vergleich
+        if self.e is None:
+            self.liste.blockSignals(True)
+            self.liste.setCurrentItem(None)
+            self.liste.blockSignals(False)
+            QtCore.QTimer.singleShot(0, self, lambda: self._zeige_abgabe(p))
+
+    def _zeige_abgabe(self, p: kern.Projekt) -> None:
+        self.abgabe.lade(self.journal, bericht.reihenfolge(self.journal, p, _natuerlich))
+        self.kopftitel.setText(" / ".join(["Fertig zum Abgeben?", *(q.name for q in self.journal.pfad(p.id))]))
+        self.start.setCurrentWidget(self.abgabe)
+        self.abgabe.tabelle.setFocus()  # sonst bliebe die Eingabe im Suchfeld, und Esc täte nichts
+        self.klicksperre.starte()
+
     def _uebersichtmenue(self, punkt) -> None:
         item = self.uebersicht.itemAt(punkt)
         if item is None:
@@ -2255,7 +2275,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.suche.selectAll()
 
     def zurueck(self) -> None:
-        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg → Übersicht."""
+        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg, Abgabe → Übersicht."""
         self.setFocus()
         if self.seiten.currentWidget() is self.messung:
             self._zur_reaktion()
@@ -2267,7 +2287,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 self.liste.setCurrentItem(item)
             else:
                 self.zeige_letzte()
-        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite):
+        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite, self.abgabe):
             self._zeige_uebersicht()
 
     def keyPressEvent(self, ev) -> None:
@@ -2380,6 +2400,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m = self._neu_menue(p)
         m.addSeparator()
         m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(p.id))
+        m.addAction("Fertig zum Abgeben? …", lambda: self.zeige_abgabe(p))
         m.addAction("Umbenennen …", lambda: self._benenne_um(p))
         m.addAction("Löschen", lambda: self._loesche_projekt(p))
         m.addSeparator()

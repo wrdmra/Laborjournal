@@ -104,6 +104,11 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Ausbeute und **Gesamtausbeute** (Produkt der Stufenausbeuten; fehlt eine, wird sie genannt). Bei mehreren Ansätzen
     einer Stufe zählt zunächst der mit der besten Ausbeute, der nicht fehlgeschlagen ist; die Wahl lässt sich ändern und
     wird nicht gespeichert. Bei verzweigten Wegen zählt die längste lineare Folge. Ein Klick öffnet die Reaktion.
+26. **Fertig zum Abgeben? …** (Rechtsklick auf ein Projekt): eine Zeile je Reaktion samt Unterprojekten mit
+    Produktstruktur, Ausbeute, ¹H- und ¹³C-NMR, HRMS, IR, Schmelzpunkt und Durchführung: **✓** vorhanden, **✗ fehlt**
+    oder **nicht ausgewertet** (Datei da, aber nichts gespeichert). IR zählt nicht für „vollständig“; bei Ölen und
+    Flüssigkeiten wird kein Schmelzpunkt verlangt, bei unbekanntem Aussehen steht „fehlt?“. Fehlgeschlagene Reaktionen
+    zählen nicht mit. **Nur unvollständige zeigen** blendet den Rest aus, ein Klick auf eine Zeile öffnet die Reaktion.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -126,6 +131,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `abgabe.py` „Fertig zum Abgeben?“, `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

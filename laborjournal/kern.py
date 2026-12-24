@@ -19,6 +19,7 @@ from pathlib import Path
 from peakwerk import ansatz
 from peakwerk.ansatz import EDUKT, KATALYSATOR, LOESUNGSMITTEL, PRODUKT, REAGENZ
 from peakwerk.fileio import write_text
+from peakwerk.mol import core as mol
 
 from . import schema
 
@@ -49,6 +50,77 @@ def loesung(s: Stoff) -> str:
     if s.conc is None:
         return ""
     return f"{s.conc:g} M".replace(".", ",") + (f" in {s.solvent}" if s.solvent else "")
+
+
+# Name, weitere Namen (für die Suche), Formel, SMILES, CAS, Dichte bei etwa 20 °C in g/mL
+_LOESUNGSMITTEL = (
+    ("2-Butanon", "MEK, Ethylmethylketon", "C4H8O", "CCC(C)=O", "78-93-3", 0.805),
+    ("2-MeTHF", "2-Methyltetrahydrofuran", "C5H10O", "CC1CCCO1", "96-47-9", 0.854),
+    ("Aceton", "", "C3H6O", "CC(C)=O", "67-64-1", 0.790),
+    ("Acetonitril", "MeCN", "C2H3N", "CC#N", "75-05-8", 0.786),
+    ("Benzol", "", "C6H6", "c1ccccc1", "71-43-2", 0.879),
+    ("n-Butanol", "1-Butanol", "C4H10O", "CCCCO", "71-36-3", 0.810),
+    ("tert-Butanol", "t-BuOH", "C4H10O", "CC(C)(C)O", "75-65-0", 0.781),
+    ("Chlorbenzol", "", "C6H5Cl", "Clc1ccccc1", "108-90-7", 1.106),
+    ("Chloroform", "Trichlormethan", "CHCl3", "ClC(Cl)Cl", "67-66-3", 1.489),
+    ("Cyclohexan", "", "C6H12", "C1CCCCC1", "110-82-7", 0.779),
+    ("1,2-Dichlorethan", "DCE", "C2H4Cl2", "ClCCCl", "107-06-2", 1.253),
+    ("Dichlormethan", "DCM, Methylenchlorid", "CH2Cl2", "ClCCl", "75-09-2", 1.326),
+    ("Diethylether", "Et2O, Ether", "C4H10O", "CCOCC", "60-29-7", 0.714),
+    ("1,4-Dioxan", "", "C4H8O2", "C1COCCO1", "123-91-1", 1.033),
+    ("DMAc", "N,N-Dimethylacetamid", "C4H9NO", "CC(=O)N(C)C", "127-19-5", 0.937),
+    ("DME", "1,2-Dimethoxyethan", "C4H10O2", "COCCOC", "110-71-4", 0.868),
+    ("DMF", "N,N-Dimethylformamid", "C3H7NO", "CN(C)C=O", "68-12-2", 0.944),
+    ("DMSO", "Dimethylsulfoxid", "C2H6OS", "CS(C)=O", "67-68-5", 1.100),
+    ("Essigsäure", "Eisessig, AcOH", "C2H4O2", "CC(=O)O", "64-19-7", 1.049),
+    ("Ethanol", "EtOH", "C2H6O", "CCO", "64-17-5", 0.789),
+    ("Ethylacetat", "Essigsäureethylester, EtOAc, EE", "C4H8O2", "CCOC(C)=O", "141-78-6", 0.902),
+    ("n-Heptan", "", "C7H16", "CCCCCCC", "142-82-5", 0.684),
+    ("n-Hexan", "", "C6H14", "CCCCCC", "110-54-3", 0.659),
+    ("Isopropanol", "2-Propanol, iPrOH", "C3H8O", "CC(C)O", "67-63-0", 0.785),
+    ("Methanol", "MeOH", "CH4O", "CO", "67-56-1", 0.791),
+    ("MTBE", "Methyl-tert-butylether", "C5H12O", "COC(C)(C)C", "1634-04-4", 0.740),
+    ("NMP", "N-Methyl-2-pyrrolidon", "C5H9NO", "CN1CCCC1=O", "872-50-4", 1.028),
+    ("n-Pentan", "", "C5H12", "CCCCC", "109-66-0", 0.626),
+    ("Petrolether", "PE", "", "", "", None),
+    ("Pyridin", "", "C5H5N", "c1ccncc1", "110-86-1", 0.982),
+    ("THF", "Tetrahydrofuran", "C4H8O", "C1CCOC1", "109-99-9", 0.889),
+    ("Toluol", "", "C7H8", "Cc1ccccc1", "108-88-3", 0.867),
+    ("Wasser", "H2O", "H2O", "O", "7732-18-5", 0.998),
+    ("Xylol", "Isomerengemisch", "C8H10", "", "1330-20-7", 0.864),
+)
+VORAUSWAHL = [Stoff(role=LOESUNGSMITTEL, name=n, formula=f, smiles=s, cas=c, density=d,
+                    density_source="Tabellenwert, etwa 20 °C" if d else "") for n, _, f, s, c, d in _LOESUNGSMITTEL]
+WEITERE_NAMEN = {s or n: weitere for n, weitere, _, s, _, _ in _LOESUNGSMITTEL}  # nach SMILES, ohne Struktur nach Name
+
+
+def namensfrage(s: Stoff) -> str:
+    """PubChem-Adresse, die den Namen zu einem Stoff ohne Namen liefert; leer, wenn es nichts Eindeutiges zu fragen gibt."""
+    if s.name.strip():
+        return ""
+    if s.smiles.strip():
+        try:
+            art, frage = "inchikey", mol.parse_local(s.smiles, "smiles").inchikey
+        except ValueError:
+            return ""
+    else:  # „KOH“ ist eindeutig, hinter C2H6O stecken mehrere Stoffe
+        art, frage = "name", "" if re.search(r"C\d*[HD]", s.formula) else s.formula.strip()
+    return mol.PUG.format(ns=art, q=urllib.parse.quote(frage, safe="")) if frage else ""
+
+
+def lies_name(antwort: str, s: Stoff) -> tuple[str, int] | None:
+    """Name und PubChem-Nummer aus der Antwort auf ``namensfrage``."""
+    treffer = mol._properties(antwort)
+    if not treffer:
+        return None
+    if not s.smiles.strip():  # nach der Formel gesucht: genau ein Treffer mit derselben Molmasse
+        masse = mol.parse_local(treffer[0].get("SMILES") or treffer[0]["ConnectivitySMILES"], "smiles").mass
+        if len(treffer) > 1 or abs(masse - ansatz.formula_mass(s.formula)) > 0.1:
+            return None
+    titel, iupac = treffer[0].get("Title") or "", treffer[0].get("IUPACName") or ""
+    if re.fullmatch(r"(CID )?\d+|[A-Z]{3,}[-_ ]?\d{4,}\S*", titel):  # Katalognummer wie „SCHEMBL12345“
+        titel = ""
+    return (titel or iupac, int(treffer[0]["CID"])) if titel or iupac else None
 
 
 _EINHEITEN = {
@@ -413,6 +485,13 @@ class Journal:
         self.speichere(neu)
         self.experimente[e.id] = neu
         return neu
+
+    def loesungsmittel(self) -> list[Stoff]:
+        """Vorschläge für Lösungsmittel: schon als solche verwendete zuerst, dann die übrigen der Vorauswahl."""
+        benutzt = {(r.name, r.smiles) for e in self.experimente.values() for r in e.rows if r.role == LOESUNGSMITTEL}
+        eigene = [s for s in self.molekuele if (s.name, s.smiles) in benutzt]
+        vorhanden = {s.smiles or s.name for s in eigene if s.conc is None}
+        return eigene + [s for s in VORAUSWAHL if (s.smiles or s.name) not in vorhanden]
 
     def speichere_molekuele(self) -> None:
         self._schreibe("molekuele.json", self.molekuele)

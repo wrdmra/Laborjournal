@@ -20,6 +20,9 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Summenformel eingeben oder die Struktur zeichnen. Bei Namen und Nummern wird nur dieser Text an PubChem gesendet; kennt
    PubChem einen deutschen Namen wie „Essigsäure“ nicht, wird er bei Wikidata nachgeschlagen.
    Schon verwendete Stoffe stehen darunter zur Auswahl, auch Lösungen mit ihrer Konzentration.
+   Bei **+ Lösungsmittel** steht dort stattdessen eine Vorauswahl der üblichen Lösungsmittel mit Dichte, die schon benutzten oben.
+   Fehlt der Name, etwa nach dem Zeichnen, wird er von selbst bei PubChem geholt (gesendet wird nur der InChIKey, bei
+   anorganischen Stoffen die Formel). Kennt PubChem den Stoff nicht, bleibt die Summenformel stehen, bis ein Name eingetragen ist.
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
 4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
    fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält

@@ -25,6 +25,7 @@ from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fot
 from .filter import Kriterien, pruefung, worte
 from .filterdialog import FilterDialog
 from .kern import Experiment, Journal, Schritt, Stoff
+from .sprache import t
 
 MIME = "application/x-laborjournal-stoff"
 Qt = QtCore.Qt
@@ -57,7 +58,7 @@ QListWidget#bilder { border: none; background: transparent; }
 QTableWidget#literatur { border: none; background: transparent; }
 /* Sonst bleibt in den 32×32-Feldern des Periodensystems wegen des Innenabstands nur „…“ */
 EditorDialog QToolButton { padding: 1px; }
-"""
+"""  # de: CSS
 # Nur diese Dateien öffnet Windows; Spektren, PDF und Bilder zeigt das Laborjournal selbst
 EXTERN = {".tif", ".tiff", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".zip", ".md", ".heic"}
 
@@ -88,8 +89,8 @@ def melde(parent, fehler) -> None:
 def zeile(*teile) -> QtWidgets.QHBoxLayout:
     """Wie ``ui.row``, aber ohne dessen Höchstbreite für Eingabefelder."""
     lay = QtWidgets.QHBoxLayout()
-    for t in teile:
-        lay.addWidget(t)
+    for w in teile:
+        lay.addWidget(w)
     return lay
 
 
@@ -134,11 +135,11 @@ def zeichne(parent, smiles: str, suchen: bool = False) -> mol.Molecule | None:
     d = EditorDialog(parent, start)
     d.setMinimumWidth(900)  # schmaler wird aus „Aufräumen“, „Einpassen“, „Leeren“ ein „A…n“
     if suchen:  # derselbe Editor wie beim Anlegen eines Stoffs: sagen, wozu er hier offen ist
-        d.setWindowTitle("Struktursuche")
-        d.layout().insertWidget(0, QtWidgets.QLabel("Zeichne ein Molekül oder nur einen Teil davon. „Suchen“ zeigt alle "
-                                                    "Reaktionen im Journal, in denen es vorkommt.", wordWrap=True))
+        d.setWindowTitle(t("Struktursuche"))
+        d.layout().insertWidget(0, QtWidgets.QLabel(t("Zeichne ein Molekül oder nur einen Teil davon. „Suchen“ zeigt alle "
+                                                      "Reaktionen im Journal, in denen es vorkommt."), wordWrap=True))
         knoepfe = d.findChild(QtWidgets.QDialogButtonBox)
-        knoepfe.button(knoepfe.StandardButton.Ok).setText("Suchen")
+        knoepfe.button(knoepfe.StandardButton.Ok).setText(t("Suchen"))
     return d.molecule() if d.exec() else None
 
 
@@ -148,15 +149,15 @@ class StoffDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, stoff: Stoff, in_reaktion: bool) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Stoff bearbeiten")
+        self.setWindowTitle(t("Stoff bearbeiten"))
         self.stoff = replace(stoff)
         self.name_vorher, self.cas_vorher = stoff.name.strip(), stoff.cas.strip()
         self.zu = False
-        self.finished.connect(lambda _: setattr(self, "zu", True))
+        self.finished.connect(lambda _: setattr(self, "zu", True))  # de
         self.bild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         s = stoff
-        zahl = lambda x: "" if x is None else f"{x:.10g}".replace(".", ",")  # noqa: E731
-        self.name = QtWidgets.QLineEdit(s.name, placeholderText="leer = wird bei PubChem gesucht")
+        zahl = lambda x: "" if x is None else sprache.komma(f"{x:.10g}")  # noqa: E731
+        self.name = QtWidgets.QLineEdit(s.name, placeholderText=t("leer = wird bei PubChem gesucht"))
         self.cas = QtWidgets.QLineEdit(s.cas)
         self.smiles = QtWidgets.QLineEdit(s.smiles)
         self.smiles.editingFinished.connect(self._struktur)
@@ -164,40 +165,40 @@ class StoffDialog(QtWidgets.QDialog):
         self.formel.textChanged.connect(self._molmasse)
         self.m = QtWidgets.QLineEdit(zahl(s.m))
         self.dichte = QtWidgets.QLineEdit(zahl(s.density))
-        self.dichte.setToolTip(s.density_source)
+        self.dichte.setToolTip(dichtequelle(s.density_source))
         self.fetch = fetch_text
         self._gewaehlt: tuple[float, str] | None = None  # von PubChem übernommene Dichte und ihre Quelle
         self.gehalt = QtWidgets.QLineEdit(zahl(s.purity), placeholderText="100")
-        self.conc = QtWidgets.QLineEdit(zahl(s.conc), placeholderText="z. B. 2,5 – leer = Reinstoff")
-        self.solvent = QtWidgets.QLineEdit(s.solvent, placeholderText="z. B. Hexan")
+        self.conc = QtWidgets.QLineEdit(zahl(s.conc), placeholderText=t("z. B. 2,5 – leer = Reinstoff"))
+        self.solvent = QtWidgets.QLineEdit(s.solvent, placeholderText=t("z. B. Hexan"))
         self.nu = QtWidgets.QLineEdit(zahl(s.nu))
-        self.nu.setToolTip("Stöchiometrischer Koeffizient in der Reaktionsgleichung")
-        self.pubchem = ui.button("Von PubChem …", self._pubchem_suchen,
-                                 "Dichte, Schmelz- und Siedepunkt und CAS-Nummer abrufen")
-        self.smp_lit = QtWidgets.QLineEdit(s.smp_lit, placeholderText="Literaturwert")
-        self.siedepunkt = QtWidgets.QLineEdit(s.siedepunkt, placeholderText="Literaturwert")
-        self.herkunft = QtWidgets.QLineEdit(s.herkunft, placeholderText="z. B. Sigma-Aldrich, Charge BCCD1234")
-        self.aussehen = QtWidgets.QLineEdit(s.aussehen, placeholderText="z. B. farbloser Feststoff")
-        self.schmelzpunkt = QtWidgets.QLineEdit(s.schmelzpunkt, placeholderText="z. B. 82–84 °C")
+        self.nu.setToolTip(t("Stöchiometrischer Koeffizient in der Reaktionsgleichung"))
+        self.pubchem = ui.button(t("Von PubChem …"), self._pubchem_suchen,
+                                 t("Dichte, Schmelz- und Siedepunkt und CAS-Nummer abrufen"))
+        self.smp_lit = QtWidgets.QLineEdit(s.smp_lit, placeholderText=t("Literaturwert"))
+        self.siedepunkt = QtWidgets.QLineEdit(s.siedepunkt, placeholderText=t("Literaturwert"))
+        self.herkunft = QtWidgets.QLineEdit(s.herkunft, placeholderText=t("z. B. Sigma-Aldrich, Charge BCCD1234"))
+        self.aussehen = QtWidgets.QLineEdit(s.aussehen, placeholderText=t("z. B. farbloser Feststoff"))
+        self.schmelzpunkt = QtWidgets.QLineEdit(s.schmelzpunkt, placeholderText=t("z. B. 82–84 °C"))
         form = QtWidgets.QFormLayout()
-        form.addRow("Name", self.name)
-        form.addRow("CAS-Nummer", self.cas)
-        form.addRow("SMILES", zeile(self.smiles, ui.button("Zeichnen …", self._zeichnen)))
-        form.addRow("Summenformel", self.formel)
-        form.addRow("M / (g/mol)", self.m)
-        form.addRow("Dichte / (g/mL)", zeile(self.dichte, self.pubchem))
-        form.addRow("Gehalt / %", self.gehalt)
-        form.addRow("Lösung: c / (mol/L)", self.conc)
-        form.addRow("gelöst in", self.solvent)
+        form.addRow(t("Name"), self.name)
+        form.addRow(t("CAS-Nummer"), self.cas)
+        form.addRow("SMILES", zeile(self.smiles, ui.button(t("Zeichnen …"), self._zeichnen)))
+        form.addRow(t("Summenformel"), self.formel)
+        form.addRow(t("M / (g/mol)"), self.m)
+        form.addRow(t("Dichte / (g/mL)"), zeile(self.dichte, self.pubchem))
+        form.addRow(t("Gehalt / %"), self.gehalt)
+        form.addRow(t("Lösung: c / (mol/L)"), self.conc)
+        form.addRow(t("gelöst in"), self.solvent)
         if in_reaktion:
-            form.addRow("Koeffizient ν", self.nu)
+            form.addRow(t("Koeffizient ν"), self.nu)
         if s.role == kern.PRODUKT and in_reaktion:
-            form.addRow("Aussehen", self.aussehen)
-            form.addRow("Schmelzpunkt", self.schmelzpunkt)
-        form.addRow("Smp. laut Literatur", self.smp_lit)
-        form.addRow("Siedepunkt", self.siedepunkt)
+            form.addRow(t("Aussehen"), self.aussehen)
+            form.addRow(t("Schmelzpunkt"), self.schmelzpunkt)
+        form.addRow(t("Smp. laut Literatur"), self.smp_lit)
+        form.addRow(t("Siedepunkt"), self.siedepunkt)
         if not (s.role == kern.PRODUKT and in_reaktion):
-            form.addRow("Hersteller, Charge", self.herkunft)
+            form.addRow(t("Hersteller, Charge"), self.herkunft)
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
@@ -213,7 +214,7 @@ class StoffDialog(QtWidgets.QDialog):
         self._molmasse()
 
     def _melde(self, text) -> None:
-        self.fehler.setText(str(text))
+        self.fehler.setText(sprache.i18n.tr(str(text)))  # auch Meldungen aus Peakwerk
         self.fehler.setVisible(bool(str(text)))
 
     def _zeige_bild(self) -> None:
@@ -222,7 +223,7 @@ class StoffDialog(QtWidgets.QDialog):
 
     def _molmasse(self) -> None:
         try:
-            self.m.setPlaceholderText(f"{ansatz.formula_mass(self.formel.text()):.2f} (aus der Formel)".replace(".", ","))
+            self.m.setPlaceholderText(t("{m} (aus der Formel)", m=sprache.komma(f"{ansatz.formula_mass(self.formel.text()):.2f}")))
         except ValueError:
             self.m.setPlaceholderText("")
 
@@ -233,13 +234,13 @@ class StoffDialog(QtWidgets.QDialog):
         self.stoff.cid = None  # gehört zur alten Struktur
         self._melde("")
         if self.stoff.smiles:  # Literaturwerte der alten Struktur wären jetzt falsch
-            weg = [(self.dichte, "Dichte")] if self.stoff.density_source.startswith("PubChem") and self.dichte.text() else []
-            weg += [(f, t) for f, alt, t in ((self.smp_lit, self.stoff.smp_lit, "Schmelzpunkt"),
-                                             (self.siedepunkt, self.stoff.siedepunkt, "Siedepunkt")) if alt and f.text() == alt]
+            weg = [(self.dichte, t("Dichte"))] if self.stoff.density_source.startswith("PubChem") and self.dichte.text() else []
+            weg += [(f, titel) for f, alt, titel in ((self.smp_lit, self.stoff.smp_lit, t("Schmelzpunkt")),
+                                                     (self.siedepunkt, self.stoff.siedepunkt, t("Siedepunkt"))) if alt and f.text() == alt]
             for feld, _ in weg:
                 feld.clear()
             if weg:
-                self._melde(f"Entfernt, weil zur alten Struktur gehörig: {', '.join(t for _, t in weg)}.")
+                self._melde(t("Entfernt, weil zur alten Struktur gehörig: {liste}.", liste=", ".join(titel for _, titel in weg)))
         self._zeige_bild()
 
     def _struktur(self) -> None:
@@ -270,7 +271,7 @@ class StoffDialog(QtWidgets.QDialog):
         if not smiles and (name, cas) != (self.name_vorher, self.cas_vorher):
             s.cid = None  # ohne Struktur gehört die Nummer zum alten Namen
         self.pubchem.setEnabled(False)
-        self._melde("Frage PubChem …")
+        self._melde(t("Frage PubChem …"))
         fetch = self.fetch
         ui.background(self, lambda: stoffdaten.hole(s, fetch, cache_dir()), lambda r: self._pubchem_da(stand, r))
 
@@ -279,18 +280,18 @@ class StoffDialog(QtWidgets.QDialog):
             return
         self.pubchem.setEnabled(True)
         if stand != self._angaben():
-            self._melde("Die Angaben wurden inzwischen geändert, bitte noch einmal abrufen.")
+            self._melde(t("Die Angaben wurden inzwischen geändert, bitte noch einmal abrufen."))
             return
         if isinstance(ergebnis, Exception):
             self._melde(ergebnis if isinstance(ergebnis, stoffdaten.Unbekannt) else
-                        "PubChem ist gerade überlastet, später noch einmal versuchen." if "503" in str(ergebnis)
-                        else f"PubChem ist nicht erreichbar: {ergebnis}")
+                        t("PubChem ist gerade überlastet, später noch einmal versuchen.") if "503" in str(ergebnis)
+                        else t("PubChem ist nicht erreichbar: {fehler}", fehler=ergebnis))
             return
         felder = {"density": self.dichte, "smp_lit": self.smp_lit, "siedepunkt": self.siedepunkt, "cas": self.cas}
         d = stoffdaten.Uebernahme(self, ergebnis, {k: f.text().strip() for k, f in felder.items()},
                                   bool(self.conc.text().strip()))
         if d.leer:
-            self._melde("PubChem nennt dazu keine verwertbaren Angaben.")
+            self._melde(t("PubChem nennt dazu keine verwertbaren Angaben."))
             return
         self._melde("")
         self.stoff.cid = ergebnis["cid"]
@@ -299,28 +300,28 @@ class StoffDialog(QtWidgets.QDialog):
         for k, wert in d.wahl().items():
             if k == "density":
                 self._gewaehlt = wert
-                felder[k].setText(f"{wert[0]:.6g}".replace(".", ","))
-                felder[k].setToolTip(wert[1])
+                felder[k].setText(sprache.komma(f"{wert[0]:.6g}"))
+                felder[k].setToolTip(dichtequelle(wert[1]))
             else:
                 felder[k].setText(wert)
 
     def _fertig(self) -> None:
         s = self.stoff
         werte = {}
-        for feld, attribut, titel in ((self.m, "m", "M"), (self.dichte, "density", "Dichte"), (self.gehalt, "purity", "Gehalt"),
-                                      (self.conc, "conc", "Konzentration"), (self.nu, "nu", "Koeffizient")):
+        for feld, attribut, titel in ((self.m, "m", "M"), (self.dichte, "density", t("Dichte")), (self.gehalt, "purity", t("Gehalt")),
+                                      (self.conc, "conc", t("Konzentration")), (self.nu, "nu", t("Koeffizient"))):
             try:
                 werte[attribut] = parse_number(feld.text())
                 if werte[attribut] == 0 and attribut != "nu" or attribut == "purity" and (werte[attribut] or 0) > 100:
                     raise ValueError
             except ValueError:
-                self._melde(f"{titel}: „{feld.text()}“ ist kein gültiger Wert.")
+                self._melde(t("{titel}: „{wert}“ ist kein gültiger Wert.", titel=titel, wert=feld.text()))
                 return
         if werte["nu"] is None:
             werte["nu"] = 1.0
         smiles, formel = self.smiles.text().strip(), self.formel.text().strip()
         if smiles and mol.kind(smiles) != "smiles":
-            self._melde("SMILES nicht lesbar.")
+            self._melde(t("SMILES nicht lesbar."))
             return
         if formel and werte["m"] is None:
             try:
@@ -329,7 +330,7 @@ class StoffDialog(QtWidgets.QDialog):
                 self._melde(e)
                 return
         if not (self.name.text().strip() or formel):
-            self._melde("Bitte einen Namen eintragen.")
+            self._melde(t("Bitte einen Namen eintragen."))
             return
         if self._gewaehlt and werte["density"] == float(f"{self._gewaehlt[0]:.6g}"):
             s.density_source = self._gewaehlt[1]
@@ -348,18 +349,19 @@ class NeuDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, rolle: str, bekannte: list[Stoff]) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"{rolle} hinzufügen")
+        self.setWindowTitle(hinzufuegen(rolle))
         self.resize(460, 520)
         self.stoff: Stoff | None = None
         self.bekannte = bekannte
         self.rolle = rolle
         self.zu = False  # geschlossen: eine späte Antwort aus dem Netz öffnet nichts mehr
-        self.finished.connect(lambda _: setattr(self, "zu", True))
+        self.finished.connect(lambda _: setattr(self, "zu", True))  # de
         self.fetch = fetch_text
-        self.eingabe = QtWidgets.QLineEdit(placeholderText="Name, CAS-Nummer, PubChem-CID, SMILES oder Summenformel")
-        self.eingabe.setToolTip("Namen, CAS- und PubChem-Nummern werden bei PubChem gesucht; Deutsche Namen werden über Wikidata gefunden; gesendet wird nur dieser Text.")
+        self.eingabe = QtWidgets.QLineEdit(placeholderText=t("Name, CAS-Nummer, PubChem-CID, SMILES oder Summenformel"))
+        self.eingabe.setToolTip(t("Namen, CAS- und PubChem-Nummern werden bei PubChem gesucht; Deutsche Namen werden über Wikidata gefunden; "
+                                "gesendet wird nur dieser Text."))
         self.eingabe.textChanged.connect(self._filtere)
-        self.knopf = ui.button("Suchen", self.suche, primary=True)
+        self.knopf = ui.button(t("Suchen"), self.suche, primary=True)
         self.status = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.liste = QtWidgets.QListWidget()
         self.liste.setIconSize(QtCore.QSize(96, 64))
@@ -367,18 +369,18 @@ class NeuDialog(QtWidgets.QDialog):
         self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.liste.itemActivated.connect(self._bekannt)
         self.liste.itemClicked.connect(self._bekannt)
-        self.titel = QtWidgets.QLabel(("Lösungsmittel" if rolle == kern.LOESUNGSMITTEL else "Schon verwendet")
-                                      + " (Klick übernimmt)", objectName="muted")
+        self.titel = QtWidgets.QLabel(t("Lösungsmittel (Klick übernimmt)" if rolle == kern.LOESUNGSMITTEL else "Schon verwendet (Klick übernimmt)"),
+                                      objectName="muted")
         for b, s in enumerate(bekannte):
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(strukturbild(s.smiles, 96, 64)),
-                                             "\n".join(z for z in (umbrechbar(sprache.label(s)), kern.loesung(s) or self._weitere(s) or s.formula) if z))
+                                             "\n".join(z for z in (umbrechbar(sprache.label(s)), kern.loesung(s) or t(self._weitere(s)) or s.formula) if z))
             item.setData(Qt.ItemDataRole.UserRole, b)
             self.liste.addItem(item)
         for w in (self.titel, self.liste):
             w.setVisible(bool(bekannte))
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(self.eingabe)
-        lay.addLayout(ui.row(self.knopf, ui.button("Struktur zeichnen …", self.zeichne_neu)))
+        lay.addLayout(ui.row(self.knopf, ui.button(t("Struktur zeichnen …"), self.zeichne_neu)))
         lay.addWidget(self.status)
         lay.addWidget(self.titel)
         lay.addWidget(self.liste, 1)
@@ -393,7 +395,8 @@ class NeuDialog(QtWidgets.QDialog):
     def _filtere(self, text: str) -> None:
         for i in range(self.liste.count()):
             s = self.bekannte[i]
-            self.liste.item(i).setHidden(text.strip().lower() not in f"{s.name} {s.formula} {s.cas} {s.smiles} {s.cid} {self._weitere(s)}".lower())
+            self.liste.item(i).setHidden(text.strip().lower() not in
+                                           f"{s.name} {sprache.label(s)} {s.formula} {s.cas} {s.smiles} {s.cid} {self._weitere(s)} {t(self._weitere(s))}".lower())
 
     def _bekannt(self, item) -> None:
         self._fertig(replace(self.bekannte[item.data(Qt.ItemDataRole.UserRole)]))
@@ -424,7 +427,7 @@ class NeuDialog(QtWidgets.QDialog):
             return
         if self.rolle == kern.LOESUNGSMITTEL:  # „THF“ und Enter: ohne Umweg über das Netz
             for s in kern.VORAUSWAHL:
-                if text.lower() in (n.lower() for n in (s.name, *self._weitere(s).split(", "))):
+                if text.lower() in (n.lower() for n in (s.name, sprache.label(s), *self._weitere(s).split(", "), *t(self._weitere(s)).split(", "))):
                     self._fertig(replace(s))
                     return
         try:
@@ -441,12 +444,12 @@ class NeuDialog(QtWidgets.QDialog):
                     self._dialog(Stoff(formula=text))
                     return
         except ValueError as e:
-            self.status.setText(str(e))
+            self.status.setText(sprache.i18n.tr(str(e)))
             return
         from peakwerk.mol.view import cache_dir
 
         self.knopf.setEnabled(False)
-        self.status.setText("Suche bei PubChem …")
+        self.status.setText(t("Suche bei PubChem …"))
         ui.background(self, lambda: self._frage(text, art, cache_dir()), lambda r: self._gefunden(text, art, r))
 
     def _frage(self, text: str, art: str, cache: Path) -> list[mol.Molecule]:
@@ -465,20 +468,20 @@ class NeuDialog(QtWidgets.QDialog):
             return
         self.knopf.setEnabled(True)
         if isinstance(treffer, ValueError):
-            self.status.setText(str(treffer))
+            self.status.setText(sprache.i18n.tr(str(treffer)))
             return
         if isinstance(treffer, Exception) or not treffer:
-            grund = ("Die Suche nach deutschen Namen (Wikidata) antwortet gerade nicht, später noch einmal versuchen."
+            grund = (t("Die Suche nach deutschen Namen (Wikidata) antwortet gerade nicht, später noch einmal versuchen.")
                      if "Wikidata" in str(treffer) else
-                     "PubChem ist gerade überlastet, später noch einmal versuchen." if "503" in str(treffer)
-                     else "PubChem ist nicht erreichbar.") if isinstance(treffer, Exception) else f"„{text}“ nicht gefunden."
-            self.status.setText(f"{grund} Sonst die Daten von Hand eintragen.")
+                     t("PubChem ist gerade überlastet, später noch einmal versuchen.") if "503" in str(treffer)
+                     else t("PubChem ist nicht erreichbar.")) if isinstance(treffer, Exception) else t("„{text}“ nicht gefunden.", text=text)
+            self.status.setText(t("{grund} Sonst die Daten von Hand eintragen.", grund=grund))
             self._dialog(Stoff(name=text if art == "name" else "", cas=text if art == "cas" else ""))
             return
         m = treffer[0]
         if len(treffer) > 1:
-            namen = [f"{t.name} · {t.formula} · CID {t.cid}" for t in treffer]
-            wahl, ok = QtWidgets.QInputDialog.getItem(self, "Treffer", "Mehrere Treffer – bitte wählen", namen, 0, False)
+            namen = [f"{x.name} · {x.formula} · CID {x.cid}" for x in treffer]
+            wahl, ok = QtWidgets.QInputDialog.getItem(self, t("Treffer"), t("Mehrere Treffer – bitte wählen"), namen, 0, False)
             if not ok:
                 self.status.clear()
                 return
@@ -487,7 +490,8 @@ class NeuDialog(QtWidgets.QDialog):
 
 
 # ------------------------------------------------------------------ Reaktionstabelle
-SPALTEN = ["Stoff", "Masse", "Volumen", "Stoffmenge", "Äquivalente"]
+SPALTEN = [sprache.merke("Stoff"), sprache.merke("Masse"), sprache.merke("Volumen"), sprache.merke("Stoffmenge"),
+           sprache.merke("Äquivalente")]
 STOFF, MASSE, VOLUMEN, MENGE, AEQ = range(5)
 GROESSE = {MASSE: "masse", VOLUMEN: "volumen", MENGE: "n", AEQ: "eq"}
 VORGABE = {"mg": (MASSE, "mg"), "g": (MASSE, "g"), "ml": (VOLUMEN, "mL"), "ul": (VOLUMEN, "µL"), "n": (MENGE, "mmol"),
@@ -498,8 +502,35 @@ ZEILE, ROLLE, ZUSATZ, FEHLER = (Qt.ItemDataRole.UserRole + i for i in range(4))
 def einheit(s: Stoff, spalte: int) -> str:
     """Einheit für eine Zahl ohne Einheit; steht blass im leeren Feld."""
     if s.role == kern.KATALYSATOR and spalte in (MASSE, AEQ):
-        return {MASSE: "mg", AEQ: "mol-%"}[spalte]
-    return {MASSE: "g", VOLUMEN: "mL", MENGE: "mmol", AEQ: "Äq."}[spalte]
+        return "mg" if spalte == MASSE else t("mol-%")
+    return {MASSE: "g", VOLUMEN: "mL", MENGE: "mmol", AEQ: t("Äq.")}[spalte]
+
+
+def lies_eingabe(text: str, groesse: str) -> tuple[str, float | None]:
+    """Wie ``kern.lies_menge``, dazu die englischen Schreibweisen „equiv“ und „mol %“, die so im Feld stehen."""
+    text = re.sub(r"(?i)equiv(alents?)?\.?|eq\.", "eq", text)  # de
+    return kern.lies_menge(re.sub(r"(?i)mol %", "mol%", text), groesse)
+
+
+def hinzufuegen(rolle: str) -> str:
+    """„Edukt hinzufügen“; im Englischen steht die Rolle mitten im Satz klein."""
+    return t("{rolle} hinzufügen", rolle=rolle if sprache.deutsch() else t(rolle).lower())
+
+
+# „Lösungsmittel“ heißt als Überschrift der Gruppe anders (Mehrzahl) als bei einem einzelnen Stoff
+KOEPFE = {kern.EDUKT: sprache.merke("<b>Edukte</b>"), kern.REAGENZ: sprache.merke("<b>Reagenzien</b>"),
+          kern.KATALYSATOR: sprache.merke("<b>Katalysatoren</b>"), kern.LOESUNGSMITTEL: sprache.merke("<b>Lösungsmittel</b>"),
+          kern.PRODUKT: sprache.merke("<b>Produkte</b>")}
+
+
+def dichtequelle(quelle: str) -> str:
+    """Gespeichert deutsch (``stoffdaten``), angezeigt in der Programmsprache."""
+    if quelle == "Tabellenwert, etwa 20 °C":  # de
+        return t("Tabellenwert, etwa 20 °C")
+    if not sprache.deutsch():
+        quelle = quelle.replace("Temperatur nicht genannt", t("Temperatur nicht genannt"))  # de
+        quelle = re.sub(r", bei (-?[\d,]+) °C", lambda m: f", at {m[1].replace(',', '.')} °C", quelle)  # de
+    return quelle
 
 
 def eintragbar(s: Stoff | None, spalte: int) -> bool:
@@ -638,7 +669,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
     def __init__(self) -> None:
         super().__init__()
         self.rows: list[Stoff] = []
-        self.setHeaderLabels(SPALTEN)
+        self.setHeaderLabels([t(x) for x in SPALTEN])
         self.setItemDelegate(Zellen(self))
         self.setRootIsDecorated(False)
         self.setItemsExpandable(False)
@@ -726,7 +757,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         if s is None or spalte not in GROESSE:
             return
         try:
-            s.given, s.value = kern.lies_menge(item.text(spalte), GROESSE[spalte])
+            s.given, s.value = lies_eingabe(item.text(spalte), GROESSE[spalte])
         except ValueError as e:
             self.meldung.emit(str(e))
         else:
@@ -738,7 +769,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
 
     def bearbeite(self) -> None:
         if (s := self.gewaehlt()) is None:
-            self.meldung.emit("Zuerst einen Stoff in der Tabelle anklicken.")
+            self.meldung.emit(t("Zuerst einen Stoff in der Tabelle anklicken."))
             return
         d = StoffDialog(self, s, True)
         if d.exec():
@@ -749,7 +780,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
 
     def entferne(self) -> None:
         if (s := self.gewaehlt()) is None:
-            self.meldung.emit("Zuerst einen Stoff in der Tabelle anklicken.")
+            self.meldung.emit(t("Zuerst einen Stoff in der Tabelle anklicken."))
             return
         kern.entferne(self.rows, s)
         self._fertig()
@@ -758,8 +789,8 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         """Offenes Schloss: dieser Stoff wird 1 Äquivalent. Das geschlossene öffnet sich erst, wenn ein anderes schließt,
         denn ohne Bezug ließen sich keine Äquivalente rechnen."""
         if s.ref:
-            self.meldung.emit("Dieser Stoff ist 1 Äquivalent. Soll ein anderer die 1 sein, dort auf das offene Schloss "
-                              "klicken; dann lässt sich hier eine Zahl eintragen.")
+            self.meldung.emit(t("Dieser Stoff ist 1 Äquivalent. Soll ein anderer die 1 sein, dort auf das offene Schloss "
+                                "klicken; dann lässt sich hier eine Zahl eintragen."))
             return
         self.meldung.emit("")
         kern.setze_bezug(self.rows, s)
@@ -767,7 +798,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
 
     def skaliere(self) -> None:
         faktor, ok = QtWidgets.QInputDialog.getDouble(
-            self, "Ansatz skalieren", "Alle eingetragenen Massen, Volumen und Stoffmengen mal\n(2 = doppelter Ansatz, 0,5 = halber)",
+            self, t("Ansatz skalieren"), t("Alle eingetragenen Massen, Volumen und Stoffmengen mal\n(2 = doppelter Ansatz, 0,5 = halber)"),
             2, 0.001, 1000, 3)
         if ok:
             kern.skaliere(self.rows, faktor)
@@ -777,12 +808,12 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         if (s := self.gewaehlt()) is None:
             return
         m = QtWidgets.QMenu(self)
-        m.addAction("Bearbeiten …", self.bearbeite)
+        m.addAction(t("Bearbeiten …"), self.bearbeite)
         for rolle, titel in kern.GRUPPEN.items():
             if rolle != s.role:
-                m.addAction(f"Nach „{titel}“ verschieben", lambda r=rolle: self.setze_ein(s, r))
+                m.addAction(t("Nach „{titel}“ verschieben", titel=t(titel)), lambda r=rolle: self.setze_ein(s, r))
         m.addSeparator()
-        m.addAction("Entfernen", self.entferne)
+        m.addAction(t("Entfernen"), self.entferne)
         m.exec(self.viewport().mapToGlobal(punkt))
 
     # ---- Anzeige
@@ -795,19 +826,19 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         for rolle, titel in kern.GRUPPEN.items():
             gruppe = QtWidgets.QTreeWidgetItem(self)
             if rolle == kern.PRODUKT:
-                gruppe.setText(MASSE, "isoliert")
-                gruppe.setText(AEQ, "Ausbeute")
+                gruppe.setText(MASSE, t("isoliert"))
+                gruppe.setText(AEQ, t("Ausbeute"))
             gruppe.setData(0, ROLLE, rolle)
             gruppe.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsDropEnabled)
             gruppe.setFirstColumnSpanned(rolle != kern.PRODUKT)
             for c in range(len(SPALTEN)):
                 gruppe.setBackground(c, QtGui.QColor(style.CANVAS))
-            plus = ui.button(f"+ {rolle}", lambda rolle=rolle: self.neu.emit(rolle), f"{rolle} hinzufügen")
+            plus = ui.button(f"+ {t(rolle)}", lambda rolle=rolle: self.neu.emit(rolle), hinzufuegen(rolle))
             plus.setObjectName("plus")
             kopf = QtWidgets.QWidget()
             lay = QtWidgets.QHBoxLayout(kopf)
             lay.setContentsMargins(8, 0, 4, 0)
-            lay.addWidget(QtWidgets.QLabel(f"<b>{titel}</b>"))
+            lay.addWidget(QtWidgets.QLabel(t(KOEPFE[rolle])))
             lay.addWidget(plus)
             lay.addStretch(1)
             self.setItemWidget(gruppe, 0, kopf)
@@ -829,33 +860,33 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
 
     def _zeile(self, gruppe, s: Stoff, o: ansatz.Out, limitierend: bool) -> QtWidgets.QTreeWidgetItem:
         produkt = s.role == kern.PRODUKT
-        komma = lambda x: x.replace(".", ",")  # noqa: E731
+        komma = sprache.komma
         texte = [sprache.label(s) + (f"  ({s.nu:g}×)" if s.nu != 1 else ""),
                  "" if o.mass is None else ansatz.mass_text(o.mass, sprache.deutsch()),
                  "" if o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch()),
                  "" if o.n is None or s.role == kern.LOESUNGSMITTEL else f"{ansatz.sig(o.n, 3, sprache.deutsch())} mmol", ""]
         if produkt:
-            texte[AEQ] = "–" if o.yield_pct is None else komma(f"{o.yield_pct:.1f} %")
+            texte[AEQ] = "–" if o.yield_pct is None else komma(t("{x:.1f} %", x=o.yield_pct))
         elif s.ref:
-            texte[AEQ] = "1,00"
+            texte[AEQ] = komma("1.00")
         elif o.eq is not None:
             texte[AEQ] = komma(f"{o.eq:.2f}") if o.eq >= 0.0995 else ansatz.sig(o.eq, 2, sprache.deutsch())
         vorgabe = VORGABE.get(s.given) if s.value is not None else None
         if s.role == kern.EDUKT and (s.given, s.value) == ("eq", 1.0):  # von selbst gesetzt, nicht eingetragen
-            vorgabe, texte[AEQ] = None, "1,00"
+            vorgabe, texte[AEQ] = None, komma("1.00")
         if vorgabe:  # eigene Eingabe ungerundet zeigen
-            texte[vorgabe[0]] = komma(f"{s.value:.10g} {vorgabe[1]}".strip())
+            texte[vorgabe[0]] = f"{komma(f'{s.value:.10g}')} {t(vorgabe[1]) if vorgabe[1] == 'mol-%' else vorgabe[1]}".strip()
         if o.error:
-            zusatz = [o.error + (" – Doppelklick auf den Namen zum Eintragen" if "fehlt" in o.error else "")]
+            zusatz = [sprache.i18n.tr(o.error) + (t(" – Doppelklick auf den Namen zum Eintragen") if "fehlt" in o.error else "")]
         else:
             zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
-                      "" if s.name.strip() else "Name eintragen: Doppelklick",
+                      "" if s.name.strip() else t("Name eintragen: Doppelklick"),
                       "" if s.density is None else komma(f"ρ {s.density:g} g/mL")
-                      + (" (Temperatur unbekannt)" if "Temperatur nicht genannt" in s.density_source else ""),
-                      "" if s.purity is None else komma(f"Gehalt {s.purity:g} %"),
-                      s.herkunft, s.aussehen, f"Smp. {s.schmelzpunkt}" if s.schmelzpunkt else "",
-                      f"theoretisch {ansatz.mass_text(o.theo_mass, sprache.deutsch())}" if produkt and o.theo_mass is not None else "",
-                      "limitierend" if limitierend else ""]
+                      + (t(" (Temperatur unbekannt)") if "Temperatur nicht genannt" in s.density_source else ""),  # de
+                      "" if s.purity is None else t("Gehalt {x} %", x=komma(f"{s.purity:g}")),
+                      s.herkunft, s.aussehen, t("Smp. {wert}", wert=s.schmelzpunkt) if s.schmelzpunkt else "",
+                      t("theoretisch {m}", m=ansatz.mass_text(o.theo_mass, sprache.deutsch())) if produkt and o.theo_mass is not None else "",
+                      t("limitierend") if limitierend else ""]
         item = QtWidgets.QTreeWidgetItem(gruppe, texte)
         item.setData(0, ZEILE, s)
         item.setData(0, ZUSATZ, " · ".join(z for z in zusatz if z))
@@ -863,16 +894,16 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
         if s.density is not None and s.density_source:
             for c in (STOFF, VOLUMEN):
-                item.setToolTip(c, f"Dichte: {s.density_source}")
+                item.setToolTip(c, t("Dichte: {quelle}", quelle=dichtequelle(s.density_source)))
         if vorgabe:
             schrift = item.font(vorgabe[0])
             schrift.setBold(True)
             item.setFont(vorgabe[0], schrift)
-            item.setToolTip(vorgabe[0], "Von dir eingetragen; die übrigen Werte sind daraus berechnet")
+            item.setToolTip(vorgabe[0], t("Von dir eingetragen; die übrigen Werte sind daraus berechnet"))
         if s.ref:
-            item.setToolTip(AEQ, "Fest 1 Äquivalent: Änderst du hier die Masse, rechnen sich die anderen Stoffe mit um")
+            item.setToolTip(AEQ, t("Fest 1 Äquivalent: Änderst du hier die Masse, rechnen sich die anderen Stoffe mit um"))
         elif mit_schloss(s):
-            item.setToolTip(AEQ, "Auf das Schloss klicken: dieser Stoff wird 1 Äquivalent")
+            item.setToolTip(AEQ, t("Auf das Schloss klicken: dieser Stoff wird 1 Äquivalent"))
         return item
 
 
@@ -979,6 +1010,26 @@ class Auswahl(QtWidgets.QComboBox):
         e.ignore()  # Blättern auf der Seite soll keine Auswahl verstellen
 
 
+# „Schritt“ steht ein, wenn keiner genannt wurde; Vorschläge werden deutsch gespeichert und beim Anzeigen übersetzt
+SCHRITTNAMEN = (*kern.SCHRITTE, sprache.merke("Schritt"))
+
+
+def schritt_anzeige(text: str) -> str:
+    return t(text) if text in SCHRITTNAMEN else text
+
+
+def schritt_gespeichert(text: str) -> str:
+    return next((x for x in SCHRITTNAMEN if text == t(x)), text)
+
+
+def lies_zeitpunkt(text: str) -> datetime:
+    """„24.12.2026 20:39“, „2026-12-24 20:39“ oder „24 Dec 2026, 20:39“; sonst ``ValueError``."""
+    if m := re.fullmatch(r"(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4}),? (\d{1,2}:\d\d)", text):
+        monat = "jan feb mar apr may jun jul aug sep oct nov dec".split().index(m[2].lower()) + 1  # nicht über die Locale
+        text = f"{m[3]}-{monat}-{m[1]} {m[4]}"
+    return datetime.strptime(text, "%Y-%m-%d %H:%M" if "-" in text else "%d.%m.%Y %H:%M").astimezone()
+
+
 class Protokoll(QtWidgets.QWidget):
     geaendert = QtCore.Signal()
     meldung = QtCore.Signal(str)
@@ -987,30 +1038,30 @@ class Protokoll(QtWidgets.QWidget):
         super().__init__()
         self.schritte: list[Schritt] = []
         self.auswahl = Auswahl(editable=True, insertPolicy=QtWidgets.QComboBox.InsertPolicy.NoInsert, maxVisibleItems=25)
-        self.auswahl.addItems(kern.SCHRITTE)
+        self.auswahl.addItems([t(x) for x in kern.SCHRITTE])
         self.auswahl.setCompleter(None)  # ergänzte sonst „Trocknen“ ungefragt zu „Trocknen im Vakuum“
         self.auswahl.setCurrentIndex(-1)
         self.auswahl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         self.was = self.auswahl.lineEdit()
-        self.was.setPlaceholderText("Schritt auswählen oder selbst eintippen, z. B. Zutropfen n-BuLi")
-        self.temperatur = QtWidgets.QLineEdit(placeholderText="Temperatur, z. B. −78 °C")
+        self.was.setPlaceholderText(t("Schritt auswählen oder selbst eintippen, z. B. Zutropfen n-BuLi"))
+        self.temperatur = QtWidgets.QLineEdit(placeholderText=t("Temperatur, z. B. −78 °C"))
         self.temperatur.setMaximumWidth(190)
-        self.wecker = QtWidgets.QLineEdit(placeholderText="Wecker nach …")
-        self.wecker.setToolTip("Freiwillig: 30 min, 1,5 h oder 1 h 30 min. Dann meldet sich das Programm, solange es offen ist; "
-                               "die Zeit läuft bis „Stopp“ weiter.")
+        self.wecker = QtWidgets.QLineEdit(placeholderText=t("Wecker nach …"))
+        self.wecker.setToolTip(t("Freiwillig: 30 min, 1,5 h oder 1 h 30 min. Dann meldet sich das Programm, solange es offen ist; "
+                                 "die Zeit läuft bis „Stopp“ weiter."))
         self.wecker.setMaximumWidth(140)
         self.wecker.returnPressed.connect(self.start)
         self.was.returnPressed.connect(self.start)
         self.temperatur.returnPressed.connect(self.start)
         self.tabelle = QtWidgets.QTableWidget(0, 6)
-        self.tabelle.setHorizontalHeaderLabels(["Schritt", "Temperatur", "Start", "Ende", "Dauer", ""])
+        self.tabelle.setHorizontalHeaderLabels([t("Schritt"), t("Temperatur"), t("Start"), t("Ende"), t("Dauer"), ""])
         self.tabelle.verticalHeader().hide()
         self.tabelle.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.tabelle.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.tabelle.itemChanged.connect(self._eingabe)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(zeile(self.auswahl, self.temperatur, self.wecker, ui.button("Timer starten", self.start, primary=True)))
+        lay.addLayout(zeile(self.auswahl, self.temperatur, self.wecker, ui.button(t("Timer starten"), self.start, primary=True)))
         lay.addWidget(self.tabelle)
         self.uhr = QtCore.QTimer(self, interval=1000)
         self.uhr.timeout.connect(self._tick)
@@ -1024,7 +1075,7 @@ class Protokoll(QtWidgets.QWidget):
             return
         self.meldung.emit("")
         self.wecker.clear()
-        self.schritte.append(Schritt(self.was.text().strip() or "Schritt", self.temperatur.text().strip(), kern.jetzt(), soll=soll))
+        self.schritte.append(Schritt(schritt_gespeichert(self.was.text().strip()) or "Schritt", self.temperatur.text().strip(), kern.jetzt(), soll=soll))
         self.auswahl.setCurrentIndex(-1)
         self.was.clear()
         self.temperatur.clear()
@@ -1039,7 +1090,8 @@ class Protokoll(QtWidgets.QWidget):
         self._fertig()
 
     def _entferne(self, s: Schritt) -> None:
-        if QtWidgets.QMessageBox.question(self, "Schritt entfernen", f"„{s.text}“ mit seinen Zeiten endgültig entfernen?"
+        if QtWidgets.QMessageBox.question(self, t("Schritt entfernen"), t("„{name}“ mit seinen Zeiten endgültig entfernen?",
+                                                                          name=schritt_anzeige(s.text))
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.schritte[:] = [x for x in self.schritte if x is not s]
             self._fertig()
@@ -1049,37 +1101,37 @@ class Protokoll(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, self, self.zeige)
 
     def zeige(self) -> None:
-        t = self.tabelle
-        t.blockSignals(True)
-        t.setRowCount(len(self.schritte))
+        tab = self.tabelle
+        tab.blockSignals(True)
+        tab.setRowCount(len(self.schritte))
         for c, b in ((1, 110), (2, 135), (3, 135), (4, 150), (5, 110)):  # hier, weil style.sheet leere Tabellen neu misst
-            t.setColumnWidth(c, b)
+            tab.setColumnWidth(c, b)
         for i, s in enumerate(self.schritte):
-            for c, text in enumerate((s.text, s.temperatur, bericht.zeitpunkt(s.start), bericht.zeitpunkt(s.ende), self._dauer(s))):
+            for c, text in enumerate((schritt_anzeige(s.text), s.temperatur, bericht.zeitpunkt(s.start), bericht.zeitpunkt(s.ende), self._dauer(s))):
                 item = QtWidgets.QTableWidgetItem(text)
                 if c == 4 or c == 3 and not s.ende:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                t.setItem(i, c, item)
+                tab.setItem(i, c, item)
             if s.start and not s.ende:
-                knopf = ui.button("Stopp", lambda s=s: self._stopp(s), primary=True)
+                knopf = ui.button(t("Stopp"), lambda s=s: self._stopp(s), primary=True)
             else:
-                knopf = ui.button("Entfernen", lambda s=s: self._entferne(s))
+                knopf = ui.button(t("Entfernen"), lambda s=s: self._entferne(s))
             if not s.start:
                 feld = QtWidgets.QWidget()
-                lay = zeile(ui.button("Starten", lambda s=s: self._beginne(s), primary=True), knopf)
+                lay = zeile(ui.button(t("Starten"), lambda s=s: self._beginne(s), primary=True), knopf)
                 lay.setContentsMargins(0, 0, 0, 0)
                 feld.setLayout(lay)
                 knopf = feld
-                t.setColumnWidth(5, 210)
-            t.setCellWidget(i, 5, knopf)
-            t.setRowHeight(i, 40)
-        t.blockSignals(False)
-        t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(self.schritte) + 4)
-        t.setVisible(bool(self.schritte))
+                tab.setColumnWidth(5, 210)
+            tab.setCellWidget(i, 5, knopf)
+            tab.setRowHeight(i, 40)
+        tab.blockSignals(False)
+        tab.setFixedHeight(tab.horizontalHeader().sizeHint().height() + 40 * len(self.schritte) + 4)
+        tab.setVisible(bool(self.schritte))
 
     @staticmethod
     def _dauer(s: Schritt) -> str:
-        return s.dauer() + (f" von {kern.uhr(s.soll)}" if s.soll and not s.ende else "")
+        return t("{dauer} von {soll}", dauer=s.dauer(), soll=kern.uhr(s.soll)) if s.soll and not s.ende else s.dauer()
 
     def _tick(self) -> None:
         self.tabelle.blockSignals(True)
@@ -1091,16 +1143,16 @@ class Protokoll(QtWidgets.QWidget):
     def _eingabe(self, item) -> None:
         s, text = self.schritte[item.row()], item.text().strip()
         if item.column() < 2:
-            setattr(s, ("text", "temperatur")[item.column()], text)
+            setattr(s, ("text", "temperatur")[item.column()], text if item.column() else schritt_gespeichert(text))
         else:
             try:
-                neu = datetime.strptime(text, "%d.%m.%Y %H:%M").astimezone()
+                neu = lies_zeitpunkt(text)
                 start = neu if item.column() == 2 else datetime.fromisoformat(s.start)
                 ende = neu if item.column() == 3 else datetime.fromisoformat(s.ende or kern.jetzt())
                 if ende < start:
                     raise ValueError
             except (ValueError, OSError):
-                self.meldung.emit("Zeit bitte als TT.MM.JJJJ HH:MM eintragen; das Ende darf nicht vor dem Start liegen.")
+                self.meldung.emit(t("Zeit bitte als TT.MM.JJJJ HH:MM eintragen; das Ende darf nicht vor dem Start liegen."))
                 QtCore.QTimer.singleShot(0, self, self.zeige)
                 return
             setattr(s, ("start", "ende")[item.column() - 2], neu.isoformat(timespec="seconds"))
@@ -1118,16 +1170,16 @@ class DCListe(QtWidgets.QWidget):
         self.eintraege: list[kern.DC] = []
         self.fotos = lambda: []  # Fotos der offenen Reaktion, setzt das Hauptfenster
         self.tabelle = QtWidgets.QTableWidget(0, 6)
-        self.tabelle.setHorizontalHeaderLabels(["Zeitpunkt", "Laufmittel", "Detektion", "Rf-Werte", "Ergebnis", ""])
+        self.tabelle.setHorizontalHeaderLabels([t("Zeitpunkt"), t("Laufmittel"), t("Detektion"), t("Rf-Werte"), t("Ergebnis"), ""])
         self.tabelle.verticalHeader().hide()
         self.tabelle.horizontalHeader().setSectionResizeMode(4, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.tabelle.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.tabelle.itemChanged.connect(self._eingabe)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.tabelle.setToolTip("Zum Ausfüllen in die Felder doppelklicken. Fotos der Platte kommen zur Analytik.")
+        self.tabelle.setToolTip(t("Zum Ausfüllen in die Felder doppelklicken. Fotos der Platte kommen zur Analytik."))
         lay.addWidget(self.tabelle)
-        lay.addLayout(ui.row(ui.button("+ weitere DC", self.neu)))
+        lay.addLayout(ui.row(ui.button(t("+ weitere DC"), self.neu)))
 
     def neu(self) -> None:
         alt = self.eintraege[-1] if self.eintraege else kern.DC()  # meist dasselbe System wie zuvor
@@ -1141,7 +1193,7 @@ class DCListe(QtWidgets.QWidget):
         self.geaendert.emit()
 
     def _entferne(self, d: kern.DC) -> None:
-        if QtWidgets.QMessageBox.question(self, "DC entfernen", "Diesen DC-Eintrag endgültig entfernen?"
+        if QtWidgets.QMessageBox.question(self, t("DC entfernen"), t("Diesen DC-Eintrag endgültig entfernen?")
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.eintraege[:] = [x for x in self.eintraege if x is not d]
             self.geaendert.emit()
@@ -1155,35 +1207,36 @@ class DCListe(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, self, self.zeige)  # erst nach dem Klick: die Zeile samt Knopf entsteht neu
 
     def zeige(self) -> None:
-        t = self.tabelle
-        t.blockSignals(True)
-        t.setRowCount(len(self.eintraege))
+        tab = self.tabelle
+        tab.blockSignals(True)
+        tab.setRowCount(len(self.eintraege))
         for c, b in ((0, 125), (1, 135), (2, 90), (3, 150), (5, 200)):
-            t.setColumnWidth(c, b)
+            tab.setColumnWidth(c, b)
         for i, d in enumerate(self.eintraege):
             for c, text in enumerate((bericht.zeitpunkt(d.zeit), d.laufmittel, d.detektion, d.rf, d.ergebnis)):
                 item = QtWidgets.QTableWidgetItem(text)
-                item.setToolTip(text or ("", "z. B. Cyclohexan/EtOAc 4:1", "z. B. UV 254 nm, KMnO₄",
-                                         "z. B. Edukt 0,60; Produkt 0,35", "z. B. Umsatz vollständig")[c])
+                item.setToolTip(text or t(("", sprache.merke("z. B. Cyclohexan/EtOAc 4:1"), sprache.merke("z. B. UV 254 nm, KMnO₄"),
+                                           sprache.merke("z. B. Edukt 0,60; Produkt 0,35"), sprache.merke("z. B. Umsatz vollständig"))[c]))
                 if c == 0:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                t.setItem(i, c, item)
+                tab.setItem(i, c, item)
             knoepfe = QtWidgets.QWidget()
-            lay = ui.row(ui.button("Platte …", lambda d=d: self._platte(d), "Platte zeichnen und Rf-Werte ablesen"),
-                         ui.button("Entfernen", lambda d=d: self._entferne(d)))
+            lay = ui.row(ui.button(t("Platte …"), lambda d=d: self._platte(d), t("Platte zeichnen und Rf-Werte ablesen")),
+                         ui.button(t("Entfernen"), lambda d=d: self._entferne(d)))
             lay.setContentsMargins(2, 0, 2, 0)
             knoepfe.setLayout(lay)
-            t.setCellWidget(i, 5, knoepfe)
-            t.setRowHeight(i, 40)
-        t.blockSignals(False)
-        t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(self.eintraege) + 4)
-        t.setVisible(bool(self.eintraege))
+            tab.setCellWidget(i, 5, knoepfe)
+            tab.setRowHeight(i, 40)
+        tab.blockSignals(False)
+        tab.setFixedHeight(tab.horizontalHeader().sizeHint().height() + 40 * len(self.eintraege) + 4)
+        tab.setVisible(bool(self.eintraege))
 
 
 # ------------------------------------------------------------------ Aufreinigung
 # Feld → (Name, wenn es zur gewählten Art nicht gehört; Beispiel)
-ANGABEN = dict(kieselgel=("Kieselgel", "30 g"), loesungsmittel=("Lösungsmittel", "Cyclohexan/EtOAc 4:1"), temperatur=("Temperatur", "78 °C"),
-               druck=("Druck", "12 mbar"), anzahl=("Wie oft", "3"), volumen=("Volumen", "je 20 mL"))
+ANGABEN = dict(kieselgel=(sprache.merke("Kieselgel"), "30 g"), loesungsmittel=(sprache.merke("Lösungsmittel"), sprache.merke("Cyclohexan/EtOAc 4:1")),
+               temperatur=(sprache.merke("Temperatur"), "78 °C"), druck=(sprache.merke("Druck"), "12 mbar"),
+               anzahl=(sprache.merke("Wie oft"), "3"), volumen=(sprache.merke("Volumen"), sprache.merke("je 20 mL")))
 
 
 class AufreinigungListe(QtWidgets.QWidget):
@@ -1199,7 +1252,7 @@ class AufreinigungListe(QtWidgets.QWidget):
         self.liste = QtWidgets.QVBoxLayout()
         self.liste.setSpacing(14)
         lay.addLayout(self.liste)
-        lay.addLayout(ui.row(ui.button("+ weitere Aufreinigung", self.neu)))
+        lay.addLayout(ui.row(ui.button(t("+ weitere Aufreinigung"), self.neu)))
 
     def neu(self) -> None:
         self.eintraege.append(kern.Aufreinigung())
@@ -1208,7 +1261,8 @@ class AufreinigungListe(QtWidgets.QWidget):
         self.karten[-1].findChild(Auswahl).setFocus()
 
     def _entferne(self, a: kern.Aufreinigung) -> None:
-        if QtWidgets.QMessageBox.question(self, "Aufreinigung entfernen", f"„{a.art}“ mit ihren Angaben endgültig entfernen?"
+        if QtWidgets.QMessageBox.question(self, t("Aufreinigung entfernen"), t("„{name}“ mit ihren Angaben endgültig entfernen?",
+                                                                              name=t(a.art) if a.art in kern.AUFREINIGUNGEN else a.art)
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.eintraege[:] = [x for x in self.eintraege if x is not a]
             self.geaendert.emit()
@@ -1225,15 +1279,16 @@ class AufreinigungListe(QtWidgets.QWidget):
     def _karte(self, a: kern.Aufreinigung) -> QtWidgets.QWidget:
         karte = QtWidgets.QWidget()
         art = Auswahl()
-        art.addItems(kern.AUFREINIGUNGEN)
+        for wert in kern.AUFREINIGUNGEN:
+            art.addItem(t(wert), wert)
         if a.art not in kern.AUFREINIGUNGEN:
-            art.addItem(a.art)
-        art.setCurrentText(a.art)
-        art.setAccessibleName("Art der Aufreinigung")
+            art.addItem(a.art, a.art)
+        art.setCurrentIndex(art.findData(a.art))
+        art.setAccessibleName(t("Art der Aufreinigung"))
         art.setFixedWidth(220)
         oben, felder = zeile(art), {}
         for name, (_, beispiel) in ANGABEN.items():
-            titel, eingabe = QtWidgets.QLabel(), QtWidgets.QLineEdit(getattr(a, name), placeholderText=f"z. B. {beispiel}")
+            titel, eingabe = QtWidgets.QLabel(), QtWidgets.QLineEdit(getattr(a, name), placeholderText=t("z. B. {beispiel}", beispiel=t(beispiel)))
             eingabe.setMinimumWidth(110)
             eingabe.setCursorPosition(0)
             titel.setBuddy(eingabe)
@@ -1246,14 +1301,14 @@ class AufreinigungListe(QtWidgets.QWidget):
         bemerkung.textChanged.connect(lambda text: self._eingabe(a, "bemerkung", text))
         unten, rest = QtWidgets.QLabel(), QtWidgets.QLabel(objectName="muted", wordWrap=True)
 
-        plan = ui.button("Säule …", lambda: self._saeule(a), "Größe der Säule vorschlagen lassen und Fraktionen eintragen")
+        plan = ui.button(t("Säule …"), lambda: self._saeule(a), t("Größe der Säule vorschlagen lassen und Fraktionen eintragen"))
         stand = QtWidgets.QLabel(objectName="muted", wordWrap=True)
 
         def passe_an() -> None:
             sichtbar = dict(kern.AUFREINIGUNGEN.get(a.art, ()))
             for name, (titel, eingabe) in felder.items():
-                titel.setText(sichtbar.get(name, ""))
-                eingabe.setAccessibleName(sichtbar.get(name, ""))
+                titel.setText(t(sichtbar.get(name, "")))
+                eingabe.setAccessibleName(t(sichtbar.get(name, "")))
                 titel.setVisible(name in sichtbar)
                 eingabe.setVisible(name in sichtbar)
             ist_saeule = a.art == kern.SAEULE
@@ -1261,25 +1316,26 @@ class AufreinigungListe(QtWidgets.QWidget):
             text = " · ".join(filter(None, (a.saeule(), *(" ".join(filter(None, f)) for f in a.fraktionen), saeule.bilanz(a))))
             stand.setText(text)
             stand.setVisible(ist_saeule and bool(text))
-            unten.setText("Fraktionen / Bemerkung" if ist_saeule else "Bemerkung")
+            unten.setText(t("Fraktionen / Bemerkung" if ist_saeule else "Bemerkung"))
             bemerkung.setAccessibleName(unten.text())
-            bemerkung.setPlaceholderText("z. B. Produkt in Fraktion 12–20" if ist_saeule else "")
-            weg = [f"{ANGABEN[name][0]} „{getattr(a, name)}“" for name in felder if name not in sichtbar and getattr(a, name)]
+            bemerkung.setPlaceholderText(t("z. B. Produkt in Fraktion 12–20") if ist_saeule else "")
+            weg = [t("{feld} „{wert}“", feld=t(ANGABEN[name][0]), wert=getattr(a, name)) for name in felder
+                   if name not in sichtbar and getattr(a, name)]
             if not ist_saeule and text:
-                weg.append(f"Säule „{text}“")
-            rest.setText(f"Bei dieser Art ausgeblendet, aber noch gespeichert: {', '.join(weg)}")
+                weg.append(t("Säule „{wert}“", wert=text))
+            rest.setText(t("Bei dieser Art ausgeblendet, aber noch gespeichert: {liste}", liste=", ".join(weg)))
             rest.setVisible(bool(weg))
 
-        def wechsle(neu: str) -> None:
-            a.art = neu
+        def wechsle(_) -> None:
+            a.art = art.currentData()
             passe_an()
             self.geaendert.emit()
 
-        art.currentTextChanged.connect(wechsle)
+        art.currentIndexChanged.connect(wechsle)
         lay = QtWidgets.QVBoxLayout(karte)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(oben)
-        zwei = zeile(unten, bemerkung, plan, ui.button("Entfernen", lambda: self._entferne(a)))
+        zwei = zeile(unten, bemerkung, plan, ui.button(t("Entfernen"), lambda: self._entferne(a)))
         lay.addLayout(zwei)
         lay.addWidget(stand)
         lay.addWidget(rest)
@@ -1320,7 +1376,7 @@ class Textbausteine(QtWidgets.QPushButton):
     meldung = QtCore.Signal(str)
 
     def __init__(self, text: Freitext) -> None:
-        super().__init__("Textbausteine")
+        super().__init__(t("Textbausteine"))
         self.feld = text
         self.journal: Journal | None = None
         menue = QtWidgets.QMenu(self)
@@ -1329,18 +1385,24 @@ class Textbausteine(QtWidgets.QPushButton):
         self.setMenu(menue)
 
     def _fuelle(self) -> None:
-        m, liste = self.menu(), self.journal.bausteine
+        m, liste = self.menu(), self._liste()
         m.clear()
         titel = [b.name.replace("&", "&&") for b in liste]  # „&“ wäre sonst ein Tastenkürzel
         for name, b in zip(titel, liste):
             m.addAction(name, lambda b=b: self.einfuegen(b.text)).setToolTip(b.text)
         m.addSeparator()
-        m.addAction("Markierten Text als Baustein speichern …", self._neu).setEnabled(self.feld.textCursor().hasSelection())
-        for wort, fn in (("Umbenennen", self._benenne_um), ("Löschen", self._loesche)):
+        m.addAction(t("Markierten Text als Baustein speichern …"), self._neu).setEnabled(self.feld.textCursor().hasSelection())
+        for wort, fn in ((t("Umbenennen"), self._benenne_um), (t("Löschen"), self._loesche)):
             unter = m.addMenu(wort)
             unter.setEnabled(bool(liste))
             for name, b in zip(titel, liste):
-                unter.addAction(name, lambda b=b, fn=fn: fn(b))
+                unter.addAction(name, lambda b=b, fn=fn: fn(b, liste))
+
+    def _liste(self) -> list[kern.Baustein]:
+        """Solange das Journal noch keine eigenen gespeichert hat, gelten die Vorgaben in der Programmsprache."""
+        if (self.journal.ordner / "bausteine.json").exists():
+            return self.journal.bausteine
+        return [kern.Baustein(t(b.name), t(b.text)) for b in self.journal.bausteine]
 
     def einfuegen(self, baustein: str) -> None:
         c = self.feld.textCursor()
@@ -1355,30 +1417,30 @@ class Textbausteine(QtWidgets.QPushButton):
         self.feld.setFocus()
 
     def _name(self, titel: str, vorher: str) -> str:
-        name, ok = QtWidgets.QInputDialog.getText(self, titel, "Name", text=vorher)
+        name, ok = QtWidgets.QInputDialog.getText(self, titel, t("Name"), text=vorher)
         return name.strip() if ok else ""
 
     def _speichere(self, liste: list[kern.Baustein]) -> None:
         try:
             self.journal.speichere_bausteine(liste)
         except OSError as err:
-            self.meldung.emit(f"Der Textbaustein konnte nicht gespeichert werden: {err}")
+            self.meldung.emit(t("Der Textbaustein konnte nicht gespeichert werden: {fehler}", fehler=err))
         else:
             self.meldung.emit("")
 
     def _neu(self) -> None:
         text = self.feld.textCursor().selectedText().replace("\u2029", "\n").strip()  # Qt trennt Absätze mit U+2029
-        if text and (name := self._name("Neuer Textbaustein", " ".join(text.split())[:40])):
-            self._speichere([*self.journal.bausteine, kern.Baustein(name, text)])
+        if text and (name := self._name(t("Neuer Textbaustein"), " ".join(text.split())[:40])):
+            self._speichere([*self._liste(), kern.Baustein(name, text)])
 
-    def _benenne_um(self, b: kern.Baustein) -> None:
-        if name := self._name("Textbaustein umbenennen", b.name):
-            self._speichere([replace(x, name=name) if x is b else x for x in self.journal.bausteine])
+    def _benenne_um(self, b: kern.Baustein, liste: list[kern.Baustein] | None = None) -> None:
+        if name := self._name(t("Textbaustein umbenennen"), b.name):
+            self._speichere([replace(x, name=name) if x is b else x for x in liste or self._liste()])
 
-    def _loesche(self, b: kern.Baustein) -> None:
-        if QtWidgets.QMessageBox.question(self, "Textbaustein löschen", f"Den Baustein „{b.name}“ löschen?"
+    def _loesche(self, b: kern.Baustein, liste: list[kern.Baustein] | None = None) -> None:
+        if QtWidgets.QMessageBox.question(self, t("Textbaustein löschen"), t("Den Baustein „{name}“ löschen?", name=b.name)
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
-            self._speichere([x for x in self.journal.bausteine if x is not b])
+            self._speichere([x for x in liste or self._liste() if x is not b])
 
 
 # ------------------------------------------------------------------ Analytik
@@ -1393,7 +1455,7 @@ class Analytik(QtWidgets.QWidget):
         super().__init__()
         self.setAcceptDrops(True)
         self.tabelle = QtWidgets.QTableWidget(0, 3)
-        self.tabelle.setHorizontalHeaderLabels(["Datei (Klick öffnet)", "Bezeichnung", ""])
+        self.tabelle.setHorizontalHeaderLabels([t("Datei (Klick öffnet)"), t("Bezeichnung"), ""])
         self.tabelle.verticalHeader().hide()
         self.tabelle.setAcceptDrops(False)  # Ablegen nimmt das umgebende Feld an
         self.tabelle.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1406,15 +1468,15 @@ class Analytik(QtWidgets.QWidget):
                                             gridSize=self.KLEIN + QtCore.QSize(14, 34), movement=QtWidgets.QListView.Movement.Static,
                                             resizeMode=QtWidgets.QListView.ResizeMode.Adjust, verticalScrollBarPolicy=Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.bilder.setAcceptDrops(False)
-        self.handyfotos = ui.button("Handyfotos …", self.handy.emit, "Neue Fotos aus einem Cloud-Ordner übernehmen, in den dein Handy hochlädt")
-        knoepfe = zeile(ui.button("Datei hinzufügen …", self._dateien),
-                        ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"),
-                        ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"),
+        self.handyfotos = ui.button(t("Handyfotos …"), self.handy.emit, t("Neue Fotos aus einem Cloud-Ordner übernehmen, in den dein Handy hochlädt"))
+        knoepfe = zeile(ui.button(t("Datei hinzufügen …"), self._dateien),
+                        ui.button(t("Ordner hinzufügen …"), self._ordner, t("z. B. ein Bruker-Experiment")),
+                        ui.button(t("Bild einfügen"), self.einfuegen.emit, t("Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage")),
                         self.handyfotos,
-                        ui.button("Erwartete Massen …", self.massen.emit, "Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse"))
+                        ui.button(t("Erwartete Massen …"), self.massen.emit, t("Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse")))
         knoepfe.addStretch(1)
         lay.addLayout(knoepfe)
-        lay.addWidget(ui.muted("Oder Dateien hierher ziehen (sie werden ins Journal kopiert)."))
+        lay.addWidget(ui.muted(t("Oder Dateien hierher ziehen (sie werden ins Journal kopiert).")))
         lay.addWidget(self.tabelle)
         lay.addWidget(self.bilder)
 
@@ -1428,16 +1490,16 @@ class Analytik(QtWidgets.QWidget):
         self.bilder.setVisible(bool(n))
 
     def _dateien(self) -> None:
-        if pfade := QtWidgets.QFileDialog.getOpenFileNames(self, "Messdaten hinzufügen")[0]:
+        if pfade := QtWidgets.QFileDialog.getOpenFileNames(self, t("Messdaten hinzufügen"))[0]:
             self.abgelegt.emit([Path(p) for p in pfade])
 
     def _ordner(self) -> None:
         """Mehrere Ordner auf einmal; das kann nur der Dialog von Qt, nicht der von Windows."""
-        d = QtWidgets.QFileDialog(self, "Messordner hinzufügen – mehrere mit Strg oder Umschalt markieren",
+        d = QtWidgets.QFileDialog(self, t("Messordner hinzufügen – mehrere mit Strg oder Umschalt markieren"),
                                   einstellungen().value("messordner", ""))
         d.setOption(d.Option.DontUseNativeDialog)
         d.setFileMode(d.FileMode.Directory)
-        d.setLabelText(d.DialogLabel.Accept, "Hinzufügen")
+        d.setLabelText(d.DialogLabel.Accept, t("Hinzufügen"))
         for liste in (d.findChild(QtWidgets.QListView, "listView"), d.findChild(QtWidgets.QTreeView, "treeView")):
             liste.setSelectionMode(liste.SelectionMode.ExtendedSelection)
         if d.exec():
@@ -1482,15 +1544,15 @@ class Literaturliste(QtWidgets.QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.eintraege: list[kern.Literatur] = []
-        self.eingabe = QtWidgets.QLineEdit(placeholderText="+ Literatur: DOI, Link oder freie Angabe einfügen, dann Enter")
+        self.eingabe = QtWidgets.QLineEdit(placeholderText=t("+ Literatur: DOI, Link oder freie Angabe einfügen, dann Enter"))
         self.eingabe.setMaximumWidth(520)
-        self.eingabe.setToolTip("Zu einer DOI werden Autoren, Titel und Zeitschrift bei Crossref abgefragt; gesendet wird nur die DOI.")
+        self.eingabe.setToolTip(t("Zu einer DOI werden Autoren, Titel und Zeitschrift bei Crossref abgefragt; gesendet wird nur die DOI."))
         self.eingabe.returnPressed.connect(self._hinzu)
         self.tabelle = QtWidgets.QTableWidget(0, 3, objectName="literatur", showGrid=False)
         self.tabelle.horizontalHeader().hide()
         self.tabelle.verticalHeader().hide()
         self.tabelle.verticalHeader().setMinimumSectionSize(20)
-        self.tabelle.setToolTip("Doppelklick ändert den Text")
+        self.tabelle.setToolTip(t("Doppelklick ändert den Text"))
         self.tabelle.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.tabelle.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.tabelle.itemChanged.connect(self._text)
@@ -1515,39 +1577,39 @@ class Literaturliste(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, self, self.zeige)
 
     def zeige(self) -> None:
-        t = self.tabelle
-        t.blockSignals(True)
-        t.setRowCount(len(self.eintraege))
-        t.setColumnWidth(1, 230)
-        t.setColumnWidth(2, 90)
+        tab = self.tabelle
+        tab.blockSignals(True)
+        tab.setRowCount(len(self.eintraege))
+        tab.setColumnWidth(1, 230)
+        tab.setColumnWidth(2, 90)
         for i, z in enumerate(self.eintraege):
             item = QtWidgets.QTableWidgetItem(z.text)
             item.setToolTip(z.text)
-            t.setItem(i, 0, item)
+            tab.setItem(i, 0, item)
             if z.link:
                 knopf = ui.button((z.doi or z.link).replace("&", "&&"),
                                   lambda z=z: QtGui.QDesktopServices.openUrl(QtCore.QUrl(z.link)))
                 knopf.setToolTip(z.link)
                 knopf.setObjectName("datei")
-                t.setCellWidget(i, 1, knopf)
+                tab.setCellWidget(i, 1, knopf)
             else:
-                t.removeCellWidget(i, 1)
+                tab.removeCellWidget(i, 1)
             leer = QtWidgets.QTableWidgetItem()
             leer.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            t.setItem(i, 1, leer)
-            weg = ui.button("Entfernen", lambda z=z: self._entferne(z))
+            tab.setItem(i, 1, leer)
+            weg = ui.button(t("Entfernen"), lambda z=z: self._entferne(z))
             weg.setObjectName("plus")
-            t.setCellWidget(i, 2, weg)
-            t.setRowHeight(i, 28)
-        t.blockSignals(False)
-        t.setFixedHeight(28 * len(self.eintraege) + 2)
-        t.setVisible(bool(self.eintraege))
+            tab.setCellWidget(i, 2, weg)
+            tab.setRowHeight(i, 28)
+        tab.blockSignals(False)
+        tab.setFixedHeight(28 * len(self.eintraege) + 2)
+        tab.setVisible(bool(self.eintraege))
 
 
 # ------------------------------------------------------------------ Projektbaum (links)
 def _natuerlich(text: str) -> list:
     """„Versuch 2“ vor „Versuch 10“."""
-    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.findall(r"\d+|\D+", text.lower())]
+    return [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.findall(r"\d+|\D+", text.lower())]
 
 
 class Projektbaum(QtWidgets.QTreeWidget):
@@ -1596,12 +1658,12 @@ class DuplizierDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, e: Experiment, journal: Journal) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Reaktion duplizieren")
+        self.setWindowTitle(t("Reaktion duplizieren"))
         self.resize(460, 520)
         self.baum = QtWidgets.QTreeWidget()
         self.baum.setHeaderHidden(True)
         symbol = self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_DirIcon)
-        knoten = {"": QtWidgets.QTreeWidgetItem(self.baum, ["Ohne Projekt"])}
+        knoten = {"": QtWidgets.QTreeWidgetItem(self.baum, [t("Ohne Projekt")])}
         # nach Tiefe: der übergeordnete Ordner steht immer schon da
         for p in sorted(journal.projekte, key=lambda p: (len(journal.pfad(p.id)), _natuerlich(p.name))):
             item = QtWidgets.QTreeWidgetItem(knoten[p.eltern] if p.eltern in knoten and p.eltern else self.baum, [p.name])
@@ -1610,20 +1672,20 @@ class DuplizierDialog(QtWidgets.QDialog):
             knoten[p.id] = item
         self.baum.expandAll()
         self.baum.setCurrentItem(knoten.get(e.projekt, knoten[""]))
-        self.nur_reaktion = QtWidgets.QRadioButton("Nur die Reaktion", checked=True)
-        self.mit_allem = QtWidgets.QRadioButton("Alles, mit Einwaagen und Durchführung")
+        self.nur_reaktion = QtWidgets.QRadioButton(t("Nur die Reaktion"), checked=True)
+        self.mit_allem = QtWidgets.QRadioButton(t("Alles, mit Einwaagen und Durchführung"))
         knoepfe = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        knoepfe.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Abbrechen")
-        knoepfe.addButton(ui.button("Duplizieren", self.accept, primary=True), QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
+        knoepfe.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText(t("Abbrechen"))
+        knoepfe.addButton(ui.button(t("Duplizieren"), self.accept, primary=True), QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         knoepfe.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(QtWidgets.QLabel(f"<b>{html.escape(kern.anzeigename(e, e.id))}</b>", wordWrap=True))
-        lay.addWidget(QtWidgets.QLabel("In welchen Ordner?"))
+        lay.addWidget(QtWidgets.QLabel(t("In welchen Ordner?")))
         lay.addWidget(self.baum, 1)
-        lay.addWidget(QtWidgets.QLabel("Was übernehmen?"))
-        for knopf, text in ((self.nur_reaktion, "Edukte, Reagenzien, Produkte, Temperatur und Zeit. Die Mengen bleiben leer."),
-                            (self.mit_allem, "Zusätzlich Mengen, Zeitschritte, Aufreinigung, Durchführung und Literatur. "
-                                             "Ausbeute, Uhrzeiten und Messdaten bleiben beim alten Ansatz.")):
+        lay.addWidget(QtWidgets.QLabel(t("Was übernehmen?")))
+        for knopf, text in ((self.nur_reaktion, t("Edukte, Reagenzien, Produkte, Temperatur und Zeit. Die Mengen bleiben leer.")),
+                            (self.mit_allem, t("Zusätzlich Mengen, Zeitschritte, Aufreinigung, Durchführung und Literatur. "
+                                               "Ausbeute, Uhrzeiten und Messdaten bleiben beim alten Ansatz."))):
             lay.addWidget(knopf)
             lay.addWidget(QtWidgets.QLabel(text, objectName="muted", wordWrap=True, indent=26))
         lay.addWidget(knoepfe)
@@ -1643,21 +1705,21 @@ class StandDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, staende: list[Path]) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Frühere Stände")
+        self.setWindowTitle(t("Frühere Stände"))
         self.staende = staende
         self.liste = QtWidgets.QListWidget()
         self.liste.setMaximumWidth(170)
-        self.liste.addItems([f"{kern.stand_zeit(p):%d.%m.%Y %H:%M}" for p in staende])
+        self.liste.addItems([bericht.zeitpunkt(kern.stand_zeit(p).isoformat()) for p in staende])
         self.vorschau = QtWidgets.QTextBrowser()
         self.liste.currentRowChanged.connect(self._zeige)
         box = QtWidgets.QDialogButtonBox()
-        self.knopf = box.addButton("Diesen Stand zurückholen", box.ButtonRole.AcceptRole)
-        box.addButton("Schließen", box.ButtonRole.RejectRole)
+        self.knopf = box.addButton(t("Diesen Stand zurückholen"), box.ButtonRole.AcceptRole)
+        box.addButton(t("Schließen"), box.ButtonRole.RejectRole)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(ui.muted("Während du arbeitest, wird etwa alle 30 Minuten ein Stand aufgehoben. Beim Zurückholen bleibt "
-                               "auch der jetzige Stand in dieser Liste. Messdaten sind davon nicht betroffen."))
+        lay.addWidget(ui.muted(t("Während du arbeitest, wird etwa alle 30 Minuten ein Stand aufgehoben. Beim Zurückholen bleibt "
+                                 "auch der jetzige Stand in dieser Liste. Messdaten sind davon nicht betroffen.")))
         lay.addLayout(zeile(self.liste, self.vorschau))
         lay.addWidget(box)
         self.resize(820, 560)
@@ -1671,7 +1733,7 @@ class StandDialog(QtWidgets.QDialog):
         try:
             e = Experiment.from_dict(json.loads(self.stand.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError, AttributeError) as err:
-            self.vorschau.setPlainText(f"Nicht lesbar: {err}")
+            self.vorschau.setPlainText(t("Nicht lesbar: {fehler}", fehler=err))
             self.knopf.setEnabled(False)
             return
         self.knopf.setEnabled(True)

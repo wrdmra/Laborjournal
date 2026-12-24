@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, kern, massen, nummern, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, kern, massen, nummern, papierkorb, planen, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1961,7 +1961,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         duplizieren = kuerzel("Duplizieren …", "Ctrl+D", lambda: (self.setFocus(), self.dupliziere(self.e)))
         kuerzel("Zurück", "Alt+Left", self.zurueck)
         m.addSeparator()
-        self.braucht_e = [duplizieren, m.addAction("Versuchsreihe anlegen …", lambda: self.neue_reihe(self.e)), kuerzel("Ansatzzettel drucken …", "Ctrl+P", self.drucke_zettel),
+        self.braucht_e = [duplizieren, m.addAction("Ansatz planen …", lambda: self.plane_ansatz(self.e)),
+                          m.addAction("Versuchsreihe anlegen …", lambda: self.neue_reihe(self.e)), kuerzel("Ansatzzettel drucken …", "Ctrl+P", self.drucke_zettel),
                           m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
                           m.addAction("Bericht als PDF …", lambda: self.exportiere("pdf")),
                           m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
@@ -2424,6 +2425,24 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._zeige()
         self.titel.setFocus()
 
+    def plane_ansatz(self, e: Experiment) -> None:
+        """Einwaagen aus gewünschter Menge Produkt und Ausbeute zurückrechnen; je Stufe entsteht eine neue geplante Reaktion."""
+        if all(r.role != kern.PRODUKT for r in e.rows):
+            self.melde("Zum Planen braucht die Reaktion ein Produkt.")
+            return
+        d = planen.Dialog(self, e, self.journal)
+        if not d.exec() or not self.speichere():
+            return
+        neue = planen.lege_an(self.journal, d.stufen, e.projekt)
+        self._zeige_neu(e.projekt)
+        if len(neue) == 1:
+            self.e = neue[0]
+            self.melde("")
+            self._zeige()
+            self.titel.setFocus()
+        elif neue:
+            self._schliesse_und(e.projekt, lambda: None)
+
     def _zeige_neu(self, projekt: str) -> None:
         """Baum neu aufbauen und die Ordner bis ``projekt`` aufklappen, damit der neue Eintrag zu sehen ist."""
         zu = set(einstellungen().value("zugeklappt", "").split()) - {p.id for p in self.journal.pfad(projekt)}
@@ -2491,6 +2510,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
             x = self.journal.experimente[nummer]
             m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(x.projekt, x))
+            m.addAction("Ansatz planen …", lambda: self.plane_ansatz(x))
             m.exec(self.liste.viewport().mapToGlobal(punkt))
             return
         kennung = item.data(0, self.liste.PROJEKT) if item else None

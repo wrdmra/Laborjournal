@@ -11,22 +11,19 @@ def main() -> None:
     from PySide6 import QtCore, QtGui, QtPdf, QtWidgets
     from peakwerk import style
 
-    from . import fenster
+    from . import fenster, sprache
+    from .sprache import t
 
     QtCore.QCoreApplication.setOrganizationName("laborjournal")
     QtCore.QCoreApplication.setApplicationName("laborjournal")
     app = QtWidgets.QApplication(sys.argv)
     app.setWindowIcon(QtGui.QIcon(str(Path(__file__).with_name("icon.png"))))
     style.apply(app)
-    deutsch = QtCore.QTranslator(app)
-    if deutsch.load("qtbase_de", QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.TranslationsPath)):
-        app.installTranslator(deutsch)
-
     def fehler(typ, wert, spur) -> None:
         text = "".join(traceback.format_exception(typ, wert, spur))
         if sys.stderr:
             sys.stderr.write(text)
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Critical, "Laborjournal", f"Das hat nicht geklappt:\n{wert}",
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Critical, "Laborjournal", t("Das hat nicht geklappt:\n{wert}", wert=wert),
                                     parent=app.activeWindow())
         box.setDetailedText(text)
         box.exec()
@@ -40,6 +37,10 @@ def main() -> None:
         sys.excepthook = fehler
         dokumente = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.DocumentsLocation)
         ordner = Path(fenster.einstellungen().value("journal", "") or Path(dokumente) / "Laborjournal")
+    sprache.setze(fenster.einstellungen().value("sprache", "de"))  # vor dem ersten Fenster
+    qt = QtCore.QTranslator(app)  # Qts eigene Knöpfe und Menüs; im Englischen stimmen sie schon
+    if sprache.deutsch() and qt.load("qtbase_de", QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(qt)
     try:
         w = fenster.Hauptfenster(ordner)
     except OSError as e:  # schon offen oder Laufwerk fehlt

@@ -149,6 +149,10 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
 
+**Sprache / Language** (ganz unten im **Menü**): das Programm auf Deutsch oder Englisch (gilt nach einem Neustart) und,
+getrennt davon, die Sprache der Berichte, Ansatzzettel und Tabellen (gilt sofort; ohne eigene Wahl wie das Programm). Gespeichert
+wird im Journal immer gleich, egal in welcher Sprache.
+
 ## Ablage und Backup
 
 Alles liegt in `Dokumente/Laborjournal`: je Reaktion ein Ordner mit `reaktion.json` und den Messdaten. Gelöschtes wandert

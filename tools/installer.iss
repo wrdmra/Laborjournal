@@ -20,12 +20,21 @@ UninstallDisplayIcon={app}\laborjournal.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Sprache nach Windows, ohne Nachfrage
+ShowLanguageDialog=no
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+de.Verknuepfung=Verknüpfung auf dem Desktop
+en.Verknuepfung=Create a desktop shortcut
+de.Starten=Laborjournal starten
+en.Starten=Launch Laborjournal
 
 [Tasks]
-Name: "desktopicon"; Description: "Verknüpfung auf dem Desktop"
+Name: "desktopicon"; Description: "{cm:Verknuepfung}"
 
 [Files]
 Source: "..\dist\laborjournal\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
@@ -35,6 +44,6 @@ Name: "{autoprograms}\Laborjournal"; Filename: "{app}\laborjournal.exe"
 Name: "{autodesktop}\Laborjournal"; Filename: "{app}\laborjournal.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\laborjournal.exe"; Description: "Laborjournal starten"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\laborjournal.exe"; Description: "{cm:Starten}"; Flags: nowait postinstall skipifsilent
 ; Update aus dem Programm heraus: danach von selbst wieder starten
 Filename: "{app}\laborjournal.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent

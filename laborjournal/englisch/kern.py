@@ -14,7 +14,7 @@ EN: dict[str, str] = {
     "{n} mmol {name} (1 Äq.) in {volumen}: {summe}": "{n} mmol {name} (1 equiv) in {volumen}: {summe}",
 
     # Zeitschritte
-    "Rühren": "Stirring", "Refluxieren": "Reflux", "Erhitzen": "Heating", "Abkühlen lassen": "Cooling to rt",
+    "Rühren": "Stirring", "Refluxieren": "Reflux", "Erhitzen": "Heating", "Abkühlen lassen": "Cooling",
     "Kühlen im Eisbad": "Cooling in ice bath", "Auftauen lassen": "Warming up", "Zutropfen": "Dropwise addition",
     "Entgasen": "Degassing", "Kristallisieren lassen": "Crystallization", "Destillieren": "Distillation",
     "Trocknen im Vakuum": "Drying in vacuo",

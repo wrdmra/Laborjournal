@@ -94,8 +94,8 @@ def vergleich(experimente: list[Experiment]) -> list[tuple[str, list[str], bool]
 
     zeilen = [(f"{t(rolle)}: {name}", werte) for rolle in (kern.EDUKT, kern.REAGENZ, kern.KATALYSATOR, kern.LOESUNGSMITTEL)
               for name, werte in stoffe(rolle, _menge)]
-    zeilen += [(t("Temperatur"), [kern.dezimal(e.temperatur) or "–" for e in experimente]),
-               (t("Zeit"), [kern.dezimal(e.zeit) or "–" for e in experimente]),
+    zeilen += [(t("Temperatur"), [kern.dezimal(e.bedingungen()[0]) or "–" for e in experimente]),
+               (t("Zeit"), [kern.dezimal(e.bedingungen()[1]) or "–" for e in experimente]),
                (t("Status"), [t(e.status) for e in experimente])]
     produkte = stoffe(kern.PRODUKT, lambda s, o: t("keine Angabe") if o.yield_pct is None else kern.prozent(o.yield_pct))
     zeilen += ([(t("Ausbeute: {name}", name=name), werte) for name, werte in produkte]

@@ -133,7 +133,7 @@ EN: dict[str, str] = {
     "Rühren": "Stirring",
     "Refluxieren": "Reflux",
     "Erhitzen": "Heating",
-    "Abkühlen lassen": "Cooling to room temperature",
+    "Abkühlen lassen": "Cooling",
     "Kühlen im Eisbad": "Cooling in ice bath",
     "Auftauen lassen": "Warming up",
     "Zutropfen": "Dropwise addition",

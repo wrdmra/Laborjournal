@@ -718,10 +718,38 @@ def test_name_unbekannt_bleibt_ruhig(w):
     s = Stoff(smiles="CCO", formula="C2H6O")
     w.tabelle.setze_ein(s, kern.EDUKT)
     w._merke_stoff(s)
-    warte(lambda: anfragen)
+    zusatz = lambda: w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ)  # noqa: E731
+    assert "wird bei PubChem gesucht" in zusatz()
+    warte(lambda: "keinen Namen" in zusatz())  # sonst sähe es aus, als hätte das Programm es vergessen
     w._zeige()
     QtWidgets.QApplication.processEvents()
-    assert len(anfragen) == 1 and "Name eintragen" in w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ)
+    assert len(anfragen) == 1 and "selbst eintragen" in zusatz()
+
+
+def test_name_pubchem_ueberlastet_wird_gesagt_und_wiederholt(w):
+    def ueberlastet(url):
+        raise ConnectionError("HTTP 503")
+
+    w.neue_reaktion()
+    w.fetch = ueberlastet
+    s = Stoff(smiles="CCO", formula="C2H6O")
+    w.tabelle.setze_ein(s, kern.EDUKT)
+    w._merke_stoff(s)
+    warte(lambda: "antwortet gerade nicht" in w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ))
+    w.fetch = lambda url: json.dumps({"PropertyTable": {"Properties": [{"CID": 702, "Title": "Ethanol", "SMILES": "CCO"}]}})
+    w._suche_namen()  # ruft sonst die Uhr nach einer Minute auf
+    warte(lambda: s.name == "Ethanol")
+
+
+def test_leere_bedingungen_kommen_grau_aus_den_zeitschritten(w):
+    w.neue_reaktion()
+    w.tabelle.setze_ein(Stoff(name="Ethanol", smiles="CCO", formula="C2H6O"), kern.EDUKT)
+    w.protokoll.temperatur.setText("-78")
+    w.protokoll.start()
+    assert w.temperatur.placeholderText() == "−78 °C" and w.temperatur.text() == w.e.temperatur == ""
+    assert "−78 °C" in w.e.schema()
+    w.temperatur.setText("RT")
+    assert w.e.bedingungen()[0] == "RT"
 
 
 def test_nmr_mit_produkt_und_nur_noetigen_reitern(w):

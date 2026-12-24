@@ -250,6 +250,7 @@ def jetzt() -> str:
 SCHRITTE = (merke("Rühren"), merke("Refluxieren"), merke("Erhitzen"), merke("Abkühlen lassen"), merke("Kühlen im Eisbad"),
             merke("Auftauen lassen"), merke("Zutropfen"), merke("Entgasen"), merke("Kristallisieren lassen"), merke("Destillieren"),
             merke("Trocknen im Vakuum"))
+NICHT_REAKTION = {"Entgasen", "Kristallisieren lassen", "Destillieren", "Trocknen im Vakuum"}  # de: davor oder Aufarbeitung
 
 
 @dataclass
@@ -269,6 +270,33 @@ class Schritt:
     def abgelaufen(self) -> bool:
         return bool(self.soll and self.start and not self.ende
                     and (datetime.now().astimezone() - datetime.fromisoformat(self.start)).total_seconds() >= self.soll)
+
+
+def grad(text: str) -> str:
+    """„-78“ oder „0 Grad“ → „−78 °C“, „0 °C“; alles andere bleibt, wie es ist."""
+    if m := re.fullmatch(r"([-−–]?)\s*(\d+(?:[.,]\d+)?)\s*(?:°\s*C?|C|Grad)?", text.strip(), re.I):
+        return f"{'−' if m[1] else ''}{m[2]} °C"
+    return text.strip()
+
+
+def aus_schritten(schritte: list[Schritt]) -> tuple[str, str]:
+    """Temperatur („−78 °C → 0 °C“) und Zeit (Summe der beendeten Schritte) der Reaktion. Solange ein Schritt läuft, steht
+    die Zeit noch nicht fest und bleibt leer."""
+    schritte = [s for s in schritte if s.text not in NICHT_REAKTION]
+    temperaturen: list[str] = []
+    for x in filter(None, (grad(s.temperatur) for s in schritte)):
+        if not temperaturen or temperaturen[-1].split("→")[-1].strip() != x:
+            temperaturen.append(x)
+    s = sum((datetime.fromisoformat(x.ende) - datetime.fromisoformat(x.start)).total_seconds()
+            for x in schritte if x.start and x.ende)
+    if not s or any(x.start and not x.ende for x in schritte):
+        zeit = ""
+    elif s < 60:
+        zeit = f"{s:.0f} s"
+    else:
+        h, m = divmod(round(s / 60), 60)
+        zeit = " ".join(filter(None, (f"{h} h" if h else "", f"{m} min" if m else "")))
+    return " → ".join(temperaturen), zeit
 
 
 def uhr(s: int) -> str:
@@ -500,6 +528,11 @@ class Experiment:
             e.nmr_umsatz = NmrUmsatz(**_bekannt(NmrUmsatz, e.nmr_umsatz))
         return e
 
+    def bedingungen(self) -> tuple[str, str]:
+        """Temperatur und Zeit; ein leeres Feld ergibt sich aus den Zeitschritten. Wird so nie gespeichert."""
+        temperatur, zeit = aus_schritten(self.schritte)
+        return self.temperatur or temperatur, self.zeit or zeit
+
     def schema(self, nummern: dict[str, str] | None = None) -> str:
         """Reaktionsschema als SVG; ``ValueError``, solange weder Edukt noch Produkt da ist."""
         je_zeile = []
@@ -507,7 +540,7 @@ class Experiment:
             from .nummern import nummer  # nummern.py baut auf diesem Modul auf
 
             je_zeile = [nummer(nummern, r) for r in self.rows]
-        return schema.svg(self.rows, rechne(self.rows), self.temperatur, self.zeit, je_zeile)
+        return schema.svg(self.rows, rechne(self.rows), *self.bedingungen(), je_zeile)
 
 
 def vorschlag(e: Experiment) -> str:
@@ -638,7 +671,9 @@ class Journal:
         weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur, soll=s.soll) for s in e.schritte],
                         aufreinigungen=[replace(x, rohmasse="", fraktionen=[]) for x in e.aufreinigungen],
                         literatur=[replace(x) for x in e.literatur]) if alles else {}
-        return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, sicherheit=e.sicherheit, **weiteres)
+        # ohne die Schritte gingen Angaben verloren, die nur dort stehen
+        temperatur, zeit = (e.temperatur, e.zeit) if alles else e.bedingungen()
+        return self.neu(e.name, projekt, rows=rows, temperatur=temperatur, zeit=zeit, sicherheit=e.sicherheit, **weiteres)
 
     def speichere(self, e: Experiment) -> None:
         self._merke_stand(e)

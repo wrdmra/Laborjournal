@@ -10,10 +10,11 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 from peakwerk import ui
 
-from . import kern
+from . import kern, sprache
+from .sprache import t
 
 Qt = QtCore.Qt
-BAHNEN = ("E", "Co", "R")  # Edukt, Co-Spot, Reaktion
+BAHNEN = (sprache.merke("E"), sprache.merke("Co"), sprache.merke("R"))  # Edukt, Co-Spot, Reaktion
 LINIEN = (0.1, 0.85)  # Front und Start der gezeichneten Platte
 NAH = 9  # Bildpunkte: so genau muss man einen Fleck oder eine Linie treffen
 
@@ -22,8 +23,13 @@ def namen(d: kern.DC) -> list[str]:
     return d.bahnen or list(BAHNEN)
 
 
+def anzeige(bahn: str) -> str:
+    """Die vorgegebenen Namen werden deutsch gespeichert und übersetzt, eigene bleiben, wie sie sind."""
+    return t(bahn) if bahn in BAHNEN else bahn
+
+
 def zahl(rf: float) -> str:
-    return f"{rf:.2f}".replace(".", ",")
+    return sprache.komma(f"{rf:.2f}")
 
 
 def rf_text(d: kern.DC) -> str:
@@ -31,8 +37,19 @@ def rf_text(d: kern.DC) -> str:
     teile = []
     for i, n in enumerate(namen(d)):
         if werte := sorted((f[1] for f in d.flecken if f[0] == i), reverse=True):
-            teile.append(f"{n} {'/'.join(map(zahl, werte))}".strip())
+            teile.append(f"{anzeige(n)} {'/'.join(map(zahl, werte))}".strip())
     return "; ".join(teile)
+
+
+def von_der_platte(d: kern.DC) -> bool:
+    """Rf-Feld leer oder so, wie die Platte es in einer der beiden Sprachen geschrieben hat."""
+    if not d.rf:
+        return True
+    for code in sprache.SPRACHEN:
+        with sprache.fuer_bericht(code):
+            if d.rf == rf_text(d):
+                return True
+    return False
 
 
 def rf_aus(y: float, linien) -> float:
@@ -78,7 +95,7 @@ def male(p: QtGui.QPainter, d: kern.DC, flaeche: QtCore.QRectF, foto: QtGui.QIma
         p.drawText(kasten, Qt.AlignmentFlag.AlignCenter, text)
 
     linien = _linien(d, hat_foto)
-    for anteil, art, titel in zip(linien, (Qt.PenStyle.DashLine, Qt.PenStyle.SolidLine), ("Front", "Start")):
+    for anteil, art, titel in zip(linien, (Qt.PenStyle.DashLine, Qt.PenStyle.SolidLine), (t("Front"), t("Start"))):
         y = flaeche.top() + anteil * flaeche.height()
         # auf dem Foto in Farbe mit weißem Rand, sonst auf dunklen Platten unsichtbar
         for farbe, dicke, stil in ([("white", 3, Qt.PenStyle.SolidLine), ("#1f6c9f", 1.5, art)] if hat_foto else [("black", 1, art)]):
@@ -90,7 +107,7 @@ def male(p: QtGui.QPainter, d: kern.DC, flaeche: QtCore.QRectF, foto: QtGui.QIma
         px = flaeche.left() + x * flaeche.width()
         p.setPen(QtGui.QPen(QtGui.QColor("black"), 1))
         p.drawLine(QtCore.QPointF(px, start_y - 4), QtCore.QPointF(px, start_y + 4))
-        schild(QtCore.QPointF(px, start_y + 15), n, flaeche.width() / len(namen(d)) - 6)
+        schild(QtCore.QPointF(px, start_y + 15), anzeige(n), flaeche.width() / len(namen(d)) - 6)
     for f in d.flecken:
         ort = fleck_ort(d, f, flaeche, hat_foto)
         if hat_foto:  # nur ein Ring, damit der echte Fleck sichtbar bleibt
@@ -146,7 +163,7 @@ class Platte(QtWidgets.QWidget):
 
     def vorher(self) -> None:
         """Vor jeder Änderung: Ist das Rf-Feld leer oder stammt es von der Platte, darf es mitgehen."""
-        self._frei = self.d.rf in ("", rf_text(self.d))
+        self._frei = von_der_platte(self.d)
         self.d.bahnen = list(namen(self.d))
 
     def nachher(self) -> None:
@@ -248,24 +265,24 @@ class PlattenDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, d: kern.DC, fotos: list[Path]) -> None:
         super().__init__(parent)
-        self.setWindowTitle("DC-Platte")
+        self.setWindowTitle(t("DC-Platte"))
         self.d, self.fotos = d, {p.name: p for p in fotos}
         self.platte = Platte(d)
         self.platte.geaendert.connect(self._geaendert)
         self.hintergrund = QtWidgets.QComboBox()
-        self.hintergrund.addItem("Gezeichnete Platte", "")
+        self.hintergrund.addItem(t("Gezeichnete Platte"), "")
         for n in self.fotos:
-            self.hintergrund.addItem(f"Foto: {n}", n)
+            self.hintergrund.addItem(t("Foto: {name}", name=n), n)
         self.hintergrund.setCurrentIndex(max(0, self.hintergrund.findData(d.foto)))
         self.hintergrund.currentIndexChanged.connect(self._waehle_foto)
         self.hilfe = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.bahnzeile = QtWidgets.QHBoxLayout()
         self.ergebnis = QtWidgets.QLabel(wordWrap=True, textInteractionFlags=Qt.TextInteractionFlag.TextSelectableByMouse)
         self.ergebnis.setMinimumHeight(3 * self.fontMetrics().lineSpacing())  # sonst springt die Platte beim Klicken
-        self.uebernehmen = ui.button("Werte der Platte übernehmen", self._uebernimm, "Ersetzt den Text im Feld Rf-Werte")
-        fertig = ui.button("Fertig", self.accept, primary=True)
+        self.uebernehmen = ui.button(t("Werte der Platte übernehmen"), self._uebernimm, t("Ersetzt den Text im Feld Rf-Werte"))
+        fertig = ui.button(t("Fertig"), self.accept, primary=True)
         lay = QtWidgets.QVBoxLayout(self)
-        kopf = ui.row(QtWidgets.QLabel("Hintergrund"), self.hintergrund)
+        kopf = ui.row(QtWidgets.QLabel(t("Hintergrund")), self.hintergrund)
         kopf.addStretch(1)
         lay.addLayout(kopf)
         lay.addWidget(self.hilfe)
@@ -290,8 +307,8 @@ class PlattenDialog(QtWidgets.QDialog):
         bild_ = bericht.lade_bild(pfad, 1400, 1400) if pfad else None
         self.platte.foto = None if bild_ is None or bild_.isNull() else bild_
         # shortcut: Platte im Foto gerade angenommen (Linien waagerecht), Entzerren erst, wenn schiefe Fotos stören
-        self.hilfe.setText("Klick setzt einen Fleck, Ziehen verschiebt, Rechtsklick entfernt."
-                           + (" Startlinie, Front und die Namen der Bahnen auf das Foto ziehen." if self.platte.foto else ""))
+        self.hilfe.setText(t("Klick setzt einen Fleck, Ziehen verschiebt, Rechtsklick entfernt.")
+                           + (" " + t("Startlinie, Front und die Namen der Bahnen auf das Foto ziehen.") if self.platte.foto else ""))
         self.platte.update()
         self._zeige_rf()
 
@@ -305,15 +322,15 @@ class PlattenDialog(QtWidgets.QDialog):
             if w := item.widget():
                 w.hide()
                 w.deleteLater()
-        self.bahnzeile.addWidget(QtWidgets.QLabel("Bahnen"))
+        self.bahnzeile.addWidget(QtWidgets.QLabel(t("Bahnen")))
         self.felder = []
         for i, n in enumerate(namen(self.d)):
-            feld = QtWidgets.QLineEdit(n)
+            feld = QtWidgets.QLineEdit(anzeige(n))
             feld.setMinimumWidth(30)
             feld.textEdited.connect(lambda text, i=i: self._benenne(i, text))
             self.bahnzeile.addWidget(feld, 1)
             self.felder.append(feld)
-        for text, fn, tipp in (("+", self._mehr, "Bahn hinzufügen"), ("−", self._weniger, "Letzte Bahn entfernen")):
+        for text, fn, tipp in (("+", self._mehr, t("Bahn hinzufügen")), ("−", self._weniger, t("Letzte Bahn entfernen"))):
             knopf = ui.button(text, fn, tipp)
             knopf.setAutoDefault(False)
             knopf.setAccessibleName(tipp)
@@ -321,7 +338,7 @@ class PlattenDialog(QtWidgets.QDialog):
 
     def _benenne(self, i: int, text: str) -> None:
         self.platte.vorher()
-        self.d.bahnen[i] = text.strip()
+        self.d.bahnen[i] = next((b for b in BAHNEN if text.strip() == t(b)), text.strip())
         self.platte.nachher()
 
     def _mehr(self) -> None:
@@ -337,7 +354,7 @@ class PlattenDialog(QtWidgets.QDialog):
     def _weniger(self) -> None:
         letzte = len(namen(self.d)) - 1
         if not letzte or any(f[0] == letzte for f in self.d.flecken) and QtWidgets.QMessageBox.question(
-                self, "Bahn entfernen", "Die letzte Bahn samt ihren Flecken entfernen?") != QtWidgets.QMessageBox.StandardButton.Yes:
+                self, t("Bahn entfernen"), t("Die letzte Bahn samt ihren Flecken entfernen?")) != QtWidgets.QMessageBox.StandardButton.Yes:
             return
         self.platte.vorher()
         self.d.flecken[:] = [f for f in self.d.flecken if f[0] != letzte]
@@ -351,9 +368,9 @@ class PlattenDialog(QtWidgets.QDialog):
 
     def _zeige_rf(self) -> None:
         text = rf_text(self.d)
-        von_hand = self.d.rf not in ("", text)
-        self.ergebnis.setText(f"Im Feld Rf-Werte steht von Hand: „{self.d.rf}“ (bleibt so). Von der Platte: {text or '–'}"
-                              if von_hand else f"Rf-Werte: {text or '–'}")
+        von_hand = not von_der_platte(self.d)
+        self.ergebnis.setText(t("Im Feld Rf-Werte steht von Hand: „{hand}“ (bleibt so). Von der Platte: {platte}", hand=self.d.rf, platte=text or "–")
+                              if von_hand else t("Rf-Werte: {werte}", werte=text or "–"))
         self.uebernehmen.setVisible(von_hand and bool(text))
 
     def _uebernimm(self) -> None:

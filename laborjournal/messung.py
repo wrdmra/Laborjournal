@@ -17,21 +17,22 @@ from peakwerk import ordner, session, tabelle, ui
 from peakwerk.app import MODULES, MainWindow, NmrView, sniffed
 from peakwerk.nmr import core
 
-from . import auswertung
+from . import auswertung, sprache
 from .bericht import BILDER, lade_bild
 from .kern import NMR_AUSWERTUNG
+from .sprache import t
 
 
 # Im Laborjournal überflüssig: Dateien öffnet die Reaktion, verglichen wird im großen Programm, andere Reiter gibt es nicht
-ABSCHNITTE = {"Vergleich & Bibliothek", "Referenzvergleich", "Überlagerung", "Mit anderer Struktur vergleichen"}
-KNOEPFE = {
-    "Datei …", "Öffnen …", "IR-Spektrum öffnen …", "Aus Zwischenablage einfügen (Strg+V)", "Massenspektrum öffnen …",
-    "UV/Vis-Spektrum öffnen …", "Chromatogramm öffnen …", "TGA/DSC-Messung öffnen …", "Diffraktogramm öffnen …",
-    "Emissionsspektrum öffnen …", "Voltammogramm öffnen …", "Abklingkurve öffnen …", "EPR-Spektrum öffnen …",
-    "Raman-Spektrum öffnen …", "CD-Spektrum öffnen …", "Struktur öffnen …", "DLS-Messung öffnen …",
-    "Referenz abziehen (Differenz)", "Referenz laden …", "MassBank aus Molekül-Reiter", "Referenz entfernen",
-    "Zur Kalibriergeraden hinzufügen", "λabs und A(λex) aus UV/Vis-Reiter", "Aus Fluoreszenz übernehmen",
-    "Als PXRD-Referenz verwenden"}
+ABSCHNITTE = {"Vergleich & Bibliothek", "Referenzvergleich", "Überlagerung", "Mit anderer Struktur vergleichen"}  # de
+KNOEPFE = {  # de
+    "Datei …", "Öffnen …", "IR-Spektrum öffnen …", "Aus Zwischenablage einfügen (Strg+V)", "Massenspektrum öffnen …",  # de
+    "UV/Vis-Spektrum öffnen …", "Chromatogramm öffnen …", "TGA/DSC-Messung öffnen …", "Diffraktogramm öffnen …",  # de
+    "Emissionsspektrum öffnen …", "Voltammogramm öffnen …", "Abklingkurve öffnen …", "EPR-Spektrum öffnen …",  # de
+    "Raman-Spektrum öffnen …", "CD-Spektrum öffnen …", "Struktur öffnen …", "DLS-Messung öffnen …",  # de
+    "Referenz abziehen (Differenz)", "Referenz laden …", "MassBank aus Molekül-Reiter", "Referenz entfernen",  # de
+    "Zur Kalibriergeraden hinzufügen", "λabs und A(λex) aus UV/Vis-Reiter", "Aus Fluoreszenz übernehmen",  # de
+    "Als PXRD-Referenz verwenden"}  # de
 
 
 def ist_nmr(p: Path) -> bool:
@@ -76,10 +77,13 @@ class Auswertung(MainWindow):
     def __init__(self, methoden: set[type] | None = None) -> None:
         if methoden is not None:
             peakwerk_app.MODULES = [m if m is NmrView or m in methoden else _platzhalter(m) for m in MODULES]
+        # Peakwerk stellte hier sonst die in seinen Einstellungen gemerkte Sprache ein; es gilt die des Laborjournals
+        i18n, waehle = sprache.i18n, sprache.i18n.set_language
+        i18n.set_language = lambda _: None
         try:
             super().__init__()
         finally:
-            peakwerk_app.MODULES = MODULES
+            peakwerk_app.MODULES, i18n.set_language = MODULES, waehle
         for a in self.actions():
             a.setEnabled(all(k.toString() in KUERZEL for k in a.shortcuts()))
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
@@ -101,10 +105,12 @@ class Auswertung(MainWindow):
 
     @staticmethod
     def _verschlanke(v: QtWidgets.QWidget) -> None:
+        # Peakwerk zeigt seine Texte im Englischen übersetzt an, teils erst nach dem Aufbau
+        abschnitte, knoepfe = (namen | {sprache.i18n.tr(x) for x in namen} for namen in (ABSCHNITTE, KNOEPFE))
         for abschnitt in v.findChildren(ui.Section):
-            abschnitt.setHidden(abschnitt.head.text().replace("&&", "&") in ABSCHNITTE)
+            abschnitt.setHidden(abschnitt.head.text().replace("&&", "&") in abschnitte)
         for knopf in v.findChildren(QtWidgets.QAbstractButton):
-            if knopf.text() in KNOEPFE:
+            if knopf.text() in knoepfe:
                 knopf.hide()
         if hasattr(v, "diff_k"):  # IR: Faktor der abgezogenen Referenz samt Beschriftung
             v.diff_k.hide()
@@ -135,13 +141,13 @@ class Messung(QtWidgets.QWidget):
         self.datei: Path | None = None  # gespeicherte Auswertung, nur bei Spektren
         self.titel = QtWidgets.QLabel(objectName="paneTitle")
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
-        self.bild = ui.button("Bild speichern …", lambda: self.inhalt.export_image())
-        self.rechts = ui.button("Seitenleiste", lambda: self.inhalt.zeige_rechts(not self.inhalt.right_action.isChecked()),
-                                "Rechte Leiste ein- oder ausblenden: Verarbeitung, Text für den Experimentalteil, Einstellungen")
+        self.bild = ui.button(t("Bild speichern …"), lambda: self.inhalt.export_image())
+        self.rechts = ui.button(t("Seitenleiste"), lambda: self.inhalt.zeige_rechts(not self.inhalt.right_action.isChecked()),
+                                t("Rechte Leiste ein- oder ausblenden: Verarbeitung, Text für den Experimentalteil, Einstellungen"))
         leiste = QtWidgets.QHBoxLayout()
         leiste.setContentsMargins(12, 8, 12, 8)
         leiste.setSpacing(12)
-        leiste.addWidget(ui.button("← Zurück zur Reaktion", self.zurueck.emit, primary=True))
+        leiste.addWidget(ui.button(t("← Zurück zur Reaktion"), self.zurueck.emit, primary=True))
         leiste.addWidget(self.titel, 1)
         leiste.addWidget(self.rechts)
         leiste.addWidget(self.bild)
@@ -186,7 +192,7 @@ class Messung(QtWidgets.QWidget):
         puffer.open(QtCore.QIODevice.OpenModeFlag.ReadOnly)
         doc.load(puffer)
         if doc.error() != QtPdf.QPdfDocument.Error.None_:
-            self._melde(f"„{pfad.name}“ lässt sich nicht anzeigen (keine lesbare PDF-Datei).")
+            self._melde(t("„{name}“ lässt sich nicht anzeigen (keine lesbare PDF-Datei).", name=pfad.name))
         w.setDocument(doc)
         w.setPageMode(w.PageMode.MultiPage)
         w.setZoomMode(w.ZoomMode.FitToWidth)
@@ -197,7 +203,7 @@ class Messung(QtWidgets.QWidget):
         bild = QtWidgets.QLabel()
         foto = lade_bild(pfad, 1600, 1600)
         if foto.isNull():
-            self._melde(f"„{pfad.name}“ lässt sich nicht anzeigen (keine lesbare Bilddatei).")
+            self._melde(t("„{name}“ lässt sich nicht anzeigen (keine lesbare Bilddatei).", name=pfad.name))
         bild.setPixmap(QtGui.QPixmap.fromImage(foto))
         w.setWidget(bild)
         return w
@@ -233,8 +239,9 @@ class Messung(QtWidgets.QWidget):
                 fehler = [str(e)]
             if fehler:
                 shutil.copy2(datei, datei.with_suffix(".alt"))
-                self._melde("Die gespeicherte Auswertung ließ sich nicht ganz laden"
-                            + ("" if geladen else ", die Messung ist neu geöffnet") + ": " + "; ".join(fehler))
+                self._melde(t("Die gespeicherte Auswertung ließ sich nicht ganz laden: {fehler}" if geladen else
+                              "Die gespeicherte Auswertung ließ sich nicht ganz laden, die Messung ist neu geöffnet: {fehler}",
+                              fehler="; ".join(map(sprache.i18n.tr, fehler))))
             if not geladen:
                 datei.unlink()
                 w.deleteLater()
@@ -325,7 +332,7 @@ class Messung(QtWidgets.QWidget):
             session.save(self.inhalt, self.datei)
             auswertung.ablegen(self.inhalt, self.datei)
         except (OSError, ValueError, TypeError) as e:
-            self._melde(f"Die Auswertung ist noch nicht gespeichert: {e}")
+            self._melde(t("Die Auswertung ist noch nicht gespeichert: {fehler}", fehler=e))
             return False
         self.inhalt._saved = self.inhalt._state()
         self.nachtragen = False

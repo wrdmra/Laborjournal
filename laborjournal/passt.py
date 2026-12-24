@@ -8,11 +8,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from peakwerk import ansatz, crosscheck
+from peakwerk import ansatz, crosscheck, i18n
 
 from . import auswertung, sprache, umsatz
+from .sprache import merke, t
 
-PASST, HINWEIS, WIDERSPRUCH = "Passt", "Hinweis", "Widerspruch"
+PASST, HINWEIS, WIDERSPRUCH = merke("Passt"), merke("Hinweis"), merke("Widerspruch")
 _STATUS = {crosscheck.OK: PASST, crosscheck.HINT: HINWEIS, crosscheck.BAD: WIDERSPRUCH}
 
 
@@ -41,7 +42,7 @@ def sammle(dateien: list[Path], analysen: dict[str, str]) -> Daten:
                 if spec.nucleus == "13C":
                     d.c.append((name, [p.ppm for p in core.drop_solvent(spec, [core.Peak(*p) for p in x["peaks"]])]))
         except Exception as err:  # noqa: BLE001
-            d.hinweise.append(f"„{name}“ ließ sich nicht lesen ({err}).")
+            d.hinweise.append(t("„{name}“ ließ sich nicht lesen ({err}).", name=name, err=err))
     for p in dateien:
         datei = p.parents[1] / "Auswertung" / f"{p.name}.aprog"
         if not datei.exists():
@@ -59,12 +60,12 @@ def sammle(dateien: list[Path], analysen: dict[str, str]) -> Daten:
                 if re.fullmatch(r"\d+\.\d{3,}", found):  # nur hochaufgelöst: sonst wäre jede Abweichung ein „Widerspruch“
                     d.ms.append((name, (ms.get("formula", ""), ms.get("adduct", "[M+Na]+"), float(found), ms.get("tol", 5.0))))
         except (Exception, SystemExit) as err:  # noqa: BLE001 – die IR-Analyse beendet sich bei manchen Dateien selbst
-            d.hinweise.append(f"„{name}“ ließ sich nicht prüfen ({err}).")
+            d.hinweise.append(t("„{name}“ ließ sich nicht prüfen ({err}).", name=name, err=err))
     return d
 
 
 def _komma(wert: float, stellen: int) -> str:
-    return f"{wert:.{stellen}f}".replace(".", ",")
+    return sprache.komma(f"{wert:.{stellen}f}")
 
 
 def _satz(f: crosscheck.Finding, mol, mults, ms_daten, smiles: str) -> str:
@@ -74,44 +75,53 @@ def _satz(f: crosscheck.Finding, mol, mults, ms_daten, smiles: str) -> str:
     from peakwerk.nmr import structure
 
     ok, schlecht, thema = f.status == crosscheck.OK, f.status == crosscheck.BAD, f.topic
-    if thema == "H-Bilanz":
+    # Peakwerk liefert Themen und Texte in der Programmsprache: immer mit ``i18n.tr`` des deutschen Textes vergleichen
+    if thema == i18n.tr("H-Bilanz"):  # de
         r = structure.match_h(mol, mults)
         aus = r.h_expected - r.h_visible
-        return (f"Die ¹H-Integrale ergeben {_komma(r.h_measured, 1)} H, nach der Struktur sind {r.h_visible} zu erwarten"
-                + (f" (dazu {aus} an O oder N, die fehlen können)" if aus else "")
-                + ("." if not schlecht else " – das passt nicht (Reste von Edukt oder Lösungsmittel mitgezählt?)."
-                   if r.h_measured > r.h_expected else " – das passt nicht (Signale nicht integriert oder ein anderer Stoff?)."))
+        satz = t("Die ¹H-Integrale ergeben {gemessen} H, nach der Struktur sind {sichtbar} zu erwarten",
+                 gemessen=_komma(r.h_measured, 1), sichtbar=r.h_visible)
+        if aus:
+            satz = t("{satz} (dazu {aus} an O oder N, die fehlen können)", satz=satz, aus=aus)
+        if not schlecht:
+            return satz + "."
+        if r.h_measured > r.h_expected:
+            return t("{satz} – das passt nicht (Reste von Edukt oder Lösungsmittel mitgezählt?).", satz=satz)
+        return t("{satz} – das passt nicht (Signale nicht integriert oder ein anderer Stoff?).", satz=satz)
     if thema == "O–H/N–H":
-        return ("IR und ¹H-NMR sprechen beide für eine O–H- oder N–H-Gruppe." if ok else
-                "Das IR zeigt eine O–H- oder N–H-Bande, im ¹H-NMR fehlt ein passendes breites Signal (es kann im Lösungsmittel "
-                "verschwinden).")
-    if thema == "Aromat":
-        return ("IR und ¹H-NMR zeigen beide einen Aromaten." if ok else
-                "Das IR zeigt einen Aromaten, im ¹H-NMR liegt aber nichts bei 6,5–8,5 ppm." if schlecht else
-                "Das ¹H-NMR hat Signale bei 6,5–8,5 ppm, im IR ist kein Aromat erkennbar (die Banden können schwach sein).")
+        return (t("IR und ¹H-NMR sprechen beide für eine O–H- oder N–H-Gruppe.") if ok else
+                t("Das IR zeigt eine O–H- oder N–H-Bande, im ¹H-NMR fehlt ein passendes breites Signal (es kann im Lösungsmittel "
+                  "verschwinden)."))
+    if thema == i18n.tr("Aromat"):  # de
+        return (t("IR und ¹H-NMR zeigen beide einen Aromaten.") if ok else
+                t("Das IR zeigt einen Aromaten, im ¹H-NMR liegt aber nichts bei 6,5–8,5 ppm.") if schlecht else
+                t("Das ¹H-NMR hat Signale bei 6,5–8,5 ppm, im IR ist kein Aromat erkennbar (die Banden können schwach sein)."))
     if thema in ("C=O", "C≡N"):
         bereich = "160–220" if thema == "C=O" else "115–125"
         if ok:
-            return f"IR und ¹³C-NMR zeigen beide eine {thema}-Gruppe."
-        if f.text.startswith("IR zeigt"):
-            return f"Das IR zeigt eine {thema}-Bande, im ¹³C-NMR fehlt aber ein Signal bei {bereich} ppm."
-        return f"Im ¹³C-NMR liegt ein Signal bei {bereich} ppm, im IR fehlt aber die {thema}-Bande."
+            return t("IR und ¹³C-NMR zeigen beide eine {gruppe}-Gruppe.", gruppe=thema)
+        if f.text == i18n.tr(f"IR zeigt {thema}, aber 13C hat nichts bei {bereich} ppm"):  # de
+            return t("Das IR zeigt eine {gruppe}-Bande, im ¹³C-NMR fehlt aber ein Signal bei {bereich} ppm.", gruppe=thema, bereich=bereich)
+        return t("Im ¹³C-NMR liegt ein Signal bei {bereich} ppm, im IR fehlt aber die {gruppe}-Bande.", gruppe=thema, bereich=bereich)
     if thema.startswith("IR "):
         gruppe = thema[3:]
-        if "unerwartet" in f.text:
-            return f"Das IR deutet auf „{gruppe}“ hin, die Struktur des Produkts hat diese Gruppe nicht."
-        if "nicht entscheidbar" in f.text:
-            return f"Ob die erwartete Gruppe „{gruppe}“ im IR zu sehen ist, lässt sich nicht sicher sagen."
-        return f"Die Gruppe „{gruppe}“ der Struktur wurde im IR nicht erkannt (ihre Bande kann schwach oder verdeckt sein)."
-    if thema in ("HRMS", "HRMS-Formel"):
+        if i18n.tr("unerwartet") in f.text:  # de
+            return t("Das IR deutet auf „{gruppe}“ hin, die Struktur des Produkts hat diese Gruppe nicht.", gruppe=gruppe)
+        if i18n.tr("erwartet, nicht entscheidbar") in f.text:  # de
+            return t("Ob die erwartete Gruppe „{gruppe}“ im IR zu sehen ist, lässt sich nicht sicher sagen.", gruppe=gruppe)
+        return t("Die Gruppe „{gruppe}“ der Struktur wurde im IR nicht erkannt (ihre Bande kann schwach oder verdeckt sein).", gruppe=gruppe)
+    if thema in ("HRMS", i18n.tr("HRMS-Formel")):  # de
         formel, ion, gefunden, toleranz = ms_daten
         soll = msc.parse_formula(chem.formula(chem.parse_smiles(smiles)))
-        if thema == "HRMS-Formel":
-            return f"Im MS-Reiter steht die Formel {formel.strip()}, die Struktur des Produkts hat {msc.hill(soll)}."
+        if thema == i18n.tr("HRMS-Formel"):  # de
+            return t("Im MS-Reiter steht die Formel {formel}, die Struktur des Produkts hat {soll}.",
+                     formel=formel.strip(), soll=msc.hill(soll))
         f_ms = msc.parse_formula(formel) if formel.strip() else soll
         d = msc.ppm(gefunden, msc.mz(f_ms, ion))
-        return (f"Die gemessene Masse {_komma(gefunden, 4)} passt {'' if ok else 'nicht '}zu {ion} von {msc.hill(f_ms)} "
-                f"(Abweichung {_komma(d, 1)} ppm, erlaubt ±{toleranz:g} ppm).")
+        werte = dict(masse=_komma(gefunden, 4), ion=ion, formel=msc.hill(f_ms), ppm=_komma(d, 1), toleranz=sprache.komma(f"{toleranz:g}"))
+        if ok:
+            return t("Die gemessene Masse {masse} passt zu {ion} von {formel} (Abweichung {ppm} ppm, erlaubt ±{toleranz} ppm).", **werte)
+        return t("Die gemessene Masse {masse} passt nicht zu {ion} von {formel} (Abweichung {ppm} ppm, erlaubt ±{toleranz} ppm).", **werte)
     return f.text
 
 
@@ -128,16 +138,17 @@ def pruefe(d: Daten, smiles: str) -> list[tuple[str, str]]:
     for name, mults in d.h or [("", None)]:
         befunde = crosscheck.check(mults, c, ir, smiles, hrms=ms[:3] if ms else None, hrms_tol=ms[3] if ms else 5.0)
         for f in befunde:
-            if f.topic in ("Formel", "SMILES") or f.topic == "H-Bilanz" and all(m.nh is None for m in mults):
+            bilanz = f.topic == i18n.tr("H-Bilanz")  # de
+            if f.topic in (i18n.tr("Formel"), "SMILES") or bilanz and all(m.nh is None for m in mults):  # de
                 continue
             satz = _satz(f, mol, mults, ms, smiles)
-            if f.topic == "H-Bilanz" and len(d.h) > 1:
+            if bilanz and len(d.h) > 1:
                 satz = f"{name}: {satz}"
             if (eintrag := (_STATUS[f.status], satz)) not in out:
                 out.append(eintrag)
     if ir is not None:  # crosscheck meldet beim IR nur Abweichungen
-        if da := [r["group"] for r in irs.compare(smiles, ir) if r["status"] == "erwartet + gefunden"]:
-            out.append((PASST, f"Das IR zeigt, was nach der Struktur zu erwarten ist: {', '.join(da)}."))
+        if da := [i18n.tr(r["group"]) for r in irs.compare(smiles, ir) if r["status"] == "erwartet + gefunden"]:  # de
+            out.append((PASST, t("Das IR zeigt, was nach der Struktur zu erwarten ist: {gruppen}.", gruppen=", ".join(da))))
     return sorted(out, key=lambda x: (WIDERSPRUCH, HINWEIS, PASST).index(x[0]))
 
 
@@ -156,19 +167,20 @@ def bericht(rows: list, dateien: list[Path], analysen: dict[str, str]) -> str:
     befunde = pruefe(d, smiles)
     if befunde:
         status = next(s for s in (WIDERSPRUCH, HINWEIS, PASST) if any(x == s for x, _ in befunde))
-        kopf = {PASST: "Die geprüften Punkte passen", HINWEIS: "Hinweis", WIDERSPRUCH: "Widerspruch"}[status]
-        zeilen = [f"{kopf} – Vergleich mit {name}:", *(f"•  {s}: {satz}" for s, satz in befunde)]
+        kopf = t("Die geprüften Punkte passen") if status == PASST else t(status)
+        zeilen = [t("{kopf} – Vergleich mit {name}:", kopf=kopf, name=name), *(f"•  {t(s)}: {satz}" for s, satz in befunde)]
     else:
-        zeilen = [f"Für {name} gibt es noch nichts zu vergleichen."]
-    benutzt = [f"{art} „{liste[0][0]}“" for art, liste in (("¹³C-NMR", d.c), ("IR", d.ir), ("HRMS", d.ms)) if liste]
-    benutzt = [f"¹H-NMR „{n}“" for n, _ in d.h] + benutzt
-    fehlt = [art for art, liste in (("¹H-NMR", d.h), ("IR", d.ir), ("HRMS", d.ms)) if not liste]
+        zeilen = [t("Für {name} gibt es noch nichts zu vergleichen.", name=name)]
+    h, c = t("¹H-NMR"), t("¹³C-NMR")
+    benutzt = [t("{art} „{name}“", art=art, name=liste[0][0]) for art, liste in ((c, d.c), ("IR", d.ir), ("HRMS", d.ms)) if liste]
+    benutzt = [t("{art} „{name}“", art=h, name=n) for n, _ in d.h] + benutzt
+    fehlt = [art for art, liste in ((h, d.h), ("IR", d.ir), ("HRMS", d.ms)) if not liste]
     if benutzt:
-        zeilen.append("Verwendet: " + ", ".join(benutzt) + ".")
+        zeilen.append(t("Verwendet: {liste}.", liste=", ".join(benutzt)))
     if d.c and not d.ir:
-        zeilen.append("¹³C-NMR wird nur zusammen mit einem IR verglichen.")
+        zeilen.append(t("¹³C-NMR wird nur zusammen mit einem IR verglichen."))
     if fehlt:
-        zeilen.append("Keine Auswertung, also nicht geprüft: " + ", ".join(fehlt) + ".")
+        zeilen.append(t("Keine Auswertung, also nicht geprüft: {liste}.", liste=", ".join(fehlt)))
     zeilen += d.hinweise
-    zeilen.append("Automatischer Vergleich mit groben Regeln: ein Hinweis, kein Beweis.")
+    zeilen.append(t("Automatischer Vergleich mit groben Regeln: ein Hinweis, kein Beweis."))
     return "\n".join(zeilen)

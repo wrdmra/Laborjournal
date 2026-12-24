@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def main() -> None:
-    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6 import QtCore, QtGui, QtPdf, QtWidgets
     from peakwerk import style
 
     from . import fenster
@@ -35,7 +35,7 @@ def main() -> None:
     if rauchtest:
         QtCore.QSettings.setDefaultFormat(QtCore.QSettings.Format.IniFormat)
         QtCore.QSettings.setPath(QtCore.QSettings.Format.IniFormat, QtCore.QSettings.Scope.UserScope, tempfile.mkdtemp())
-        ordner = Path(tempfile.mkdtemp())
+        ordner = Path(tempfile.mkdtemp(prefix="rauchtest-"))
     else:
         sys.excepthook = fehler
         dokumente = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.DocumentsLocation)
@@ -52,7 +52,7 @@ def main() -> None:
     if rauchtest:  # Build-Prüfung: Editor, Spektrum und Bericht laufen auch im gebauten Programm
         from peakwerk.mol.editor import EditorDialog
 
-        from . import bericht, kern
+        from . import auswertung, bericht, kern
 
         EditorDialog(w)
         w.neue_reaktion()
@@ -62,10 +62,15 @@ def main() -> None:
         w._zur_reaktion()
         w.tabelle.setze_ein(kern.Stoff(name="Ethanol", formula="C2H6O", smiles="CCO", given="g", value=1.0), kern.EDUKT)
         w.tabelle.setze_ein(kern.Stoff(name="Acetaldehyd", formula="C2H4O", smiles="CC=O"), kern.PRODUKT)
+        dateien = w.journal.dateien(w.e)
+        bilder = auswertung.spektrenbilder(dateien, {}, ordner, [], set())
         for datei in ("bericht.docx", "bericht.pdf"):
-            bericht.schreibe(bericht.bloecke(w.e, []), ordner / datei)
+            bericht.schreibe(bericht.bloecke(w.e, dateien, [], bilder), ordner / datei)
         w.close()
-        sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 and spektren else 1)
+        pdf = QtPdf.QPdfDocument(None)
+        pdf.load(str(ordner / "bericht.pdf"))
+        sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 and spektren and bilder
+                 and "Ethanol" in pdf.getAllText(0).text() else 1)
     QtCore.QTimer.singleShot(1000, w, w.lade_vor)
     QtCore.QTimer.singleShot(5000, w, w.backup_wenn_faellig)
     if getattr(sys, "frozen", False):  # nur das installierte Programm aktualisiert sich

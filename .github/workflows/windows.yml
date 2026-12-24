@@ -45,8 +45,15 @@ jobs:
         shell: pwsh
         run: |
           $env:LABORJOURNAL_SMOKE = "vendor/peakwerk/tests/data/ibuprofen_1h"  # öffnet das NMR im Programm
+          $env:TMPDIR = $env:RUNNER_TEMP
           $p = Start-Process dist/laborjournal/laborjournal.exe -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "laborjournal.exe endete mit $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4  # Bericht aus dem echten Programm zum Ansehen
+        if: always()
+        with:
+          name: beispielbericht
+          path: ${{ runner.temp }}/rauchtest-*/bericht.*
+          if-no-files-found: ignore
       - name: Installer (Inno Setup)
         shell: pwsh
         run: |

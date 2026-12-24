@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from dataclasses import asdict, replace
@@ -20,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswertung, bericht, dcplatte, kern, papierkorb, suche, update, vergleich
+from . import __version__, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -147,6 +148,7 @@ class StoffDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("Stoff bearbeiten")
         self.stoff = replace(stoff)
+        self.name_vorher, self.cas_vorher = stoff.name.strip(), stoff.cas.strip()
         self.zu = False
         self.finished.connect(lambda _: setattr(self, "zu", True))
         self.bild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
@@ -161,13 +163,17 @@ class StoffDialog(QtWidgets.QDialog):
         self.m = QtWidgets.QLineEdit(zahl(s.m))
         self.dichte = QtWidgets.QLineEdit(zahl(s.density))
         self.dichte.setToolTip(s.density_source)
+        self.fetch = fetch_text
+        self._gewaehlt: tuple[float, str] | None = None  # von PubChem übernommene Dichte und ihre Quelle
         self.gehalt = QtWidgets.QLineEdit(zahl(s.purity), placeholderText="100")
         self.conc = QtWidgets.QLineEdit(zahl(s.conc), placeholderText="z. B. 2,5 – leer = Reinstoff")
         self.solvent = QtWidgets.QLineEdit(s.solvent, placeholderText="z. B. Hexan")
         self.nu = QtWidgets.QLineEdit(zahl(s.nu))
         self.nu.setToolTip("Stöchiometrischer Koeffizient in der Reaktionsgleichung")
-        self.pubchem = ui.button("Von PubChem …", self._dichte_suchen, "Dichteangaben zu diesem Stoff abrufen")
-        self.pubchem.setEnabled(s.cid is not None)
+        self.pubchem = ui.button("Von PubChem …", self._pubchem_suchen,
+                                 "Dichte, Schmelz- und Siedepunkt und CAS-Nummer abrufen")
+        self.smp_lit = QtWidgets.QLineEdit(s.smp_lit, placeholderText="Literaturwert")
+        self.siedepunkt = QtWidgets.QLineEdit(s.siedepunkt, placeholderText="Literaturwert")
         self.herkunft = QtWidgets.QLineEdit(s.herkunft, placeholderText="z. B. Sigma-Aldrich, Charge BCCD1234")
         self.aussehen = QtWidgets.QLineEdit(s.aussehen, placeholderText="z. B. farbloser Feststoff")
         self.schmelzpunkt = QtWidgets.QLineEdit(s.schmelzpunkt, placeholderText="z. B. 82–84 °C")
@@ -186,7 +192,9 @@ class StoffDialog(QtWidgets.QDialog):
         if s.role == kern.PRODUKT and in_reaktion:
             form.addRow("Aussehen", self.aussehen)
             form.addRow("Schmelzpunkt", self.schmelzpunkt)
-        else:
+        form.addRow("Smp. laut Literatur", self.smp_lit)
+        form.addRow("Siedepunkt", self.siedepunkt)
+        if not (s.role == kern.PRODUKT and in_reaktion):
             form.addRow("Hersteller, Charge", self.herkunft)
         self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
@@ -221,8 +229,15 @@ class StoffDialog(QtWidgets.QDialog):
         self.formel.setText(m.formula)
         self.m.clear()
         self.stoff.cid = None  # gehört zur alten Struktur
-        self.pubchem.setEnabled(False)
         self._melde("")
+        if self.stoff.smiles:  # Literaturwerte der alten Struktur wären jetzt falsch
+            weg = [(self.dichte, "Dichte")] if self.stoff.density_source.startswith("PubChem") and self.dichte.text() else []
+            weg += [(f, t) for f, alt, t in ((self.smp_lit, self.stoff.smp_lit, "Schmelzpunkt"),
+                                             (self.siedepunkt, self.stoff.siedepunkt, "Siedepunkt")) if alt and f.text() == alt]
+            for feld, _ in weg:
+                feld.clear()
+            if weg:
+                self._melde(f"Entfernt, weil zur alten Struktur gehörig: {', '.join(t for _, t in weg)}.")
         self._zeige_bild()
 
     def _struktur(self) -> None:
@@ -242,31 +257,50 @@ class StoffDialog(QtWidgets.QDialog):
             self._uebernimm(m)
             self.stoff.smiles = m.smiles
 
-    def _dichte_suchen(self) -> None:
-        from peakwerk.mol import pubchem
+    def _angaben(self) -> tuple[str, str, str]:
+        return self.name.text().strip(), self.cas.text().strip(), self.smiles.text().strip()
+
+    def _pubchem_suchen(self) -> None:
         from peakwerk.mol.view import cache_dir
 
+        name, cas, smiles = stand = self._angaben()
+        s = replace(self.stoff, name=name, cas=cas, smiles=smiles)
+        if not smiles and (name, cas) != (self.name_vorher, self.cas_vorher):
+            s.cid = None  # ohne Struktur gehört die Nummer zum alten Namen
         self.pubchem.setEnabled(False)
-        cid = self.stoff.cid
-        ui.background(self, lambda: pubchem.fetch_props(cid, fetch_text, cache_dir()), self._dichte_da)
+        self._melde("Frage PubChem …")
+        fetch = self.fetch
+        ui.background(self, lambda: stoffdaten.hole(s, fetch, cache_dir()), lambda r: self._pubchem_da(stand, r))
 
-    def _dichte_da(self, ergebnis) -> None:
+    def _pubchem_da(self, stand, ergebnis) -> None:
         if self.zu:
             return
         self.pubchem.setEnabled(True)
+        if stand != self._angaben():
+            self._melde("Die Angaben wurden inzwischen geändert, bitte noch einmal abrufen.")
+            return
         if isinstance(ergebnis, Exception):
-            self._melde(f"PubChem ist nicht erreichbar: {ergebnis}")
+            self._melde(ergebnis if isinstance(ergebnis, stoffdaten.Unbekannt) else
+                        "PubChem ist gerade überlastet, später noch einmal versuchen." if "503" in str(ergebnis)
+                        else f"PubChem ist nicht erreichbar: {ergebnis}")
             return
-        einheiten = {"g/cucm": 1, "g/ml": 1, "g/cm³": 1, "g/cm3": 1, "g/cc": 1, "kg/m³": .001, "kg/m3": .001, "g/l": .001}
-        treffer = {f"{e.value * f:g} g/mL – {e.text} ({e.source})": e.value * f for e in ergebnis.entries.get("density", [])
-                   if e.value and (f := einheiten.get(e.unit.lower().replace(" ", "")))}
-        if not treffer:
-            self._melde("PubChem nennt keine verwertbare Dichte.")
+        felder = {"density": self.dichte, "smp_lit": self.smp_lit, "siedepunkt": self.siedepunkt, "cas": self.cas}
+        d = stoffdaten.Uebernahme(self, ergebnis, {k: f.text().strip() for k, f in felder.items()},
+                                  bool(self.conc.text().strip()))
+        if d.leer:
+            self._melde("PubChem nennt dazu keine verwertbaren Angaben.")
             return
-        wahl, ok = QtWidgets.QInputDialog.getItem(self, "Dichte", "Angabe wählen (Temperatur beachten)", list(treffer), 0, False)
-        if ok:
-            self.dichte.setText(f"{treffer[wahl]:.6g}".replace(".", ","))
-            self.stoff.density_source = f"PubChem: {wahl}"
+        self._melde("")
+        self.stoff.cid = ergebnis["cid"]
+        if not d.exec():
+            return
+        for k, wert in d.wahl().items():
+            if k == "density":
+                self._gewaehlt = wert
+                felder[k].setText(f"{wert[0]:.6g}".replace(".", ","))
+                felder[k].setToolTip(wert[1])
+            else:
+                felder[k].setText(wert)
 
     def _fertig(self) -> None:
         s = self.stoff
@@ -295,11 +329,14 @@ class StoffDialog(QtWidgets.QDialog):
         if not (self.name.text().strip() or formel):
             self._melde("Bitte einen Namen eintragen.")
             return
-        if werte["density"] != s.density and not s.density_source.startswith("PubChem"):
+        if self._gewaehlt and werte["density"] == float(f"{self._gewaehlt[0]:.6g}"):
+            s.density_source = self._gewaehlt[1]
+        elif werte["density"] != s.density:  # selbst eingetragen
             s.density_source = ""
         self.stoff = replace(s, name=self.name.text().strip(), cas=self.cas.text().strip(), smiles=smiles, formula=formel,
                              solvent=self.solvent.text().strip(), herkunft=self.herkunft.text().strip(),
-                             aussehen=self.aussehen.text().strip(), schmelzpunkt=self.schmelzpunkt.text().strip(), **werte)
+                             aussehen=self.aussehen.text().strip(), schmelzpunkt=self.schmelzpunkt.text().strip(),
+                             smp_lit=self.smp_lit.text().strip(), siedepunkt=self.siedepunkt.text().strip(), **werte)
         self.accept()
 
 
@@ -811,7 +848,8 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         else:
             zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
                       "" if s.name.strip() else "Name eintragen: Doppelklick",
-                      "" if s.density is None else komma(f"ρ {s.density:g} g/mL"),
+                      "" if s.density is None else komma(f"ρ {s.density:g} g/mL")
+                      + (" (Temperatur unbekannt)" if "Temperatur nicht genannt" in s.density_source else ""),
                       "" if s.purity is None else komma(f"Gehalt {s.purity:g} %"),
                       s.herkunft, s.aussehen, f"Smp. {s.schmelzpunkt}" if s.schmelzpunkt else "",
                       f"theoretisch {ansatz.mass_text(o.theo_mass, True)}" if produkt and o.theo_mass is not None else "",
@@ -821,6 +859,9 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         item.setData(0, ZUSATZ, " · ".join(z for z in zusatz if z))
         item.setData(0, FEHLER, bool(o.error))
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+        if s.density is not None and s.density_source:
+            for c in (STOFF, VOLUMEN):
+                item.setToolTip(c, f"Dichte: {s.density_source}")
         if vorgabe:
             schrift = item.font(vorgabe[0])
             schrift.setBold(True)
@@ -1851,6 +1892,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.literatur.hinzu.connect(self._neue_literatur)
         self.fetch = fetch_text
         self._gefragt: set[str] = set()  # Namensfragen, die laufen oder ohne Ergebnis blieben
+        self._nachschlagen = threading.Lock()  # Stoffdaten nacheinander, sonst weist PubChem sie ab
+        self._pubchem_pause = 0.0
         self.tabelle.neu.connect(self._neuer_stoff)
         self.tabelle.stoff_geaendert.connect(self._merke_stoff)
         self.backupuhr = QtCore.QTimer(self, interval=3_600_000)
@@ -2430,6 +2473,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if d.exec():
             self.tabelle.setze_ein(d.stoff, rolle)
             self._merke_stoff(d.stoff)
+            self._ergaenze(d.stoff)
 
     def _merke_stoff(self, s: Stoff) -> None:
         """Für das nächste Mal vorschlagen, samt Dichte und Lösung, ohne die Mengen dieses Ansatzes."""
@@ -2473,6 +2517,58 @@ class Hauptfenster(QtWidgets.QMainWindow):
             x.name, x.cid = fund
         if zeilen:
             self.tabelle._fertig(self.tabelle.gewaehlt())
+
+    def _ergaenze(self, s: Stoff) -> None:
+        """Fehlende Dichte eines eben eingesetzten Stoffs im Hintergrund holen. Nur beim Einsetzen, damit alte Reaktionen
+        und absichtlich geleerte Felder bleiben, wie sie sind."""
+        if s.density is not None or s.conc is not None or not (s.cid or s.smiles):
+            return
+        from peakwerk.mol.view import cache_dir
+
+        gesucht, fetch, cache = replace(s), self.fetch, cache_dir()
+
+        def frage():
+            with self._nachschlagen:
+                if time.monotonic() < self._pubchem_pause:
+                    raise ConnectionError("Pause")
+                try:
+                    return stoffdaten.hole(gesucht, fetch, cache)
+                except ConnectionError:
+                    self._pubchem_pause = time.monotonic() + 300  # überlastet oder offline: nicht weiter anklopfen
+                    raise
+
+        journal, e = self.journal, self.e
+        ui.background(self, frage, lambda r: self._ergaenzt(journal, e, gesucht, r))
+
+    def _ergaenzt(self, journal: Journal, e: Experiment, gesucht: Stoff, daten) -> None:
+        if isinstance(daten, Exception) or self.journal is not journal:
+            return  # still: der Knopf „Von PubChem …“ sagt, woran es liegt
+        if self.tabelle.state() != self.tabelle.State.NoState:  # gerade wird getippt oder gezogen
+            QtCore.QTimer.singleShot(500, self, lambda: self._ergaenzt(journal, e, gesucht, daten))
+            return
+        stoff = lambda x: (x.smiles or x.cid, x.conc)  # noqa: E731 – der Name kommt evtl. erst noch dazu
+
+        def fuelle(liste) -> bool:
+            geaendert = False
+            for x in liste:
+                if stoff(x) == stoff(gesucht):
+                    for feld, wert in stoffdaten.automatisch(x, daten).items():
+                        setattr(x, feld, wert)
+                        geaendert = True
+            return geaendert
+
+        if fuelle(journal.molekuele):
+            self._molekuele_ungespeichert = True
+            self._merke()
+        if journal.experimente.get(e.id) is not e or not fuelle(e.rows):
+            return
+        if e is self.e:
+            self.tabelle._fertig(self.tabelle.gewaehlt())
+        else:
+            try:
+                journal.speichere(e)
+            except OSError as err:
+                self.melde(f"Speichern hat nicht geklappt: {err}")
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:

@@ -39,7 +39,9 @@ class Stoff(ansatz.Row):
     ref: bool = False  # Bezug (1,00 Äq.)
     herkunft: str = ""  # Hersteller, Charge
     aussehen: str = ""  # Produkt
-    schmelzpunkt: str = ""  # Produkt
+    schmelzpunkt: str = ""  # Produkt, eigene Messung für den Bericht
+    smp_lit: str = ""  # Literatur; getrennt, damit sie nie als eigene Messung im Bericht landet
+    siedepunkt: str = ""  # Literatur
     signal: str = ""  # „Gefahr“, „Achtung“ oder leer
     piktogramme: str = ""  # „GHS02 GHS07“
     h: str = ""  # „H225 H319“

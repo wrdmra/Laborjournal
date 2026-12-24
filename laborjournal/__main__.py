@@ -1,4 +1,4 @@
-"""Start: ``laborjournal`` öffnet das Journal, ``laborjournal --peakwerk Datei`` eine Messung in Peakwerk."""
+"""Programmstart. ``LABORJOURNAL_SMOKE=<Messung>``: Selbsttest des gebauten Programms."""
 
 import os
 import sys
@@ -8,12 +8,6 @@ from pathlib import Path
 
 
 def main() -> None:
-    if sys.argv[1:2] == ["--peakwerk"]:
-        del sys.argv[1]
-        from peakwerk.app import main as peakwerk
-
-        peakwerk()
-        return
     from PySide6 import QtCore, QtGui, QtWidgets
     from peakwerk import style
 
@@ -55,18 +49,22 @@ def main() -> None:
     app.setStyleSheet(app.styleSheet() + fenster.STIL)
     w._zeige()  # Höhen der Tabellen mit der endgültigen Schrift messen
     w.show()
-    if rauchtest:  # Build-Prüfung: Editor, Bericht und Backup laufen auch im gebauten Programm
+    if rauchtest:  # Build-Prüfung: Editor, Spektrum und Bericht laufen auch im gebauten Programm
         from peakwerk.mol.editor import EditorDialog
 
         from . import bericht, kern
 
         EditorDialog(w)
         w.neue_reaktion()
+        w.haenge_an([Path(rauchtest)])
+        w.oeffne_datei(w.journal.dateien(w.e)[0])
+        spektren = len(w.messung.inhalt.views[0].sets)
+        w._zur_reaktion()
         w.tabelle.setze_ein(kern.Stoff(name="Ethanol", formula="C2H6O", smiles="CCO", given="g", value=1.0), kern.EDUKT)
         w.tabelle.setze_ein(kern.Stoff(name="Acetaldehyd", formula="C2H4O", smiles="CC=O"), kern.PRODUKT)
         bericht.schreibe_word(w.e, [], ordner / "bericht.docx")
         w.close()
-        sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 else 1)
+        sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 and spektren else 1)
     QtCore.QTimer.singleShot(5000, w, w.backup_wenn_faellig)
     sys.exit(app.exec())
 

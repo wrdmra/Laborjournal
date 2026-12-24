@@ -45,13 +45,9 @@ jobs:
         timeout-minutes: 4  # eine Fehlermeldung (Dialog) würde sonst ewig warten
         shell: pwsh
         run: |
-          $env:LABORJOURNAL_SMOKE = "1"
+          $env:LABORJOURNAL_SMOKE = "vendor/peakwerk/tests/data/ibuprofen_1h"  # öffnet das NMR im Programm
           $p = Start-Process dist/laborjournal/laborjournal.exe -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "laborjournal.exe endete mit $($p.ExitCode)" }
-          $env:PEAKWERK_SMOKE = "1"
-          $d = "vendor/peakwerk/tests/data"
-          $p = Start-Process dist/laborjournal/laborjournal.exe -ArgumentList "--peakwerk", $d, "$d/ir/aceton.jdx" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Peakwerk im Laborjournal endete mit $($p.ExitCode)" }
       - name: Installer (Inno Setup)
         shell: pwsh
         run: |

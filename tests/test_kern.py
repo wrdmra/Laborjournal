@@ -1,0 +1,130 @@
+import json
+
+import pytest
+
+from laborjournal import bericht, kern
+from laborjournal.kern import EDUKT, KATALYSATOR, PRODUKT, REAGENZ, Journal, Stoff
+
+
+def buli_ansatz():
+    rows = []
+    kern.setze_ein(rows, Stoff(name="Brombenzol", formula="C6H5Br", smiles="Brc1ccccc1", density=1.491, given="g", value=1.57), EDUKT)
+    kern.setze_ein(rows, Stoff(name="n-BuLi", formula="C4H9Li", conc=2.5, solvent="Hexan", given="eq", value=1.1), REAGENZ)
+    kern.setze_ein(rows, Stoff(name="Benzoesäure", formula="C7H6O2", smiles="O=C(O)c1ccccc1"), PRODUKT)
+    return rows
+
+
+def test_buli_volumen_aus_aequivalenten():
+    rows = buli_ansatz()
+    res = kern.rechne(rows)
+    assert res.rows[0].n == pytest.approx(10.0, rel=1e-3)
+    assert res.rows[1].volume == pytest.approx(1.1 * 10 / 2.5, rel=1e-3)  # 4,4 mL einer 2,5 M Lösung
+    rows[2].given, rows[2].value = "mg", 610.6
+    assert kern.rechne(rows).rows[2].yield_pct == pytest.approx(50, abs=0.1)
+
+
+@pytest.mark.parametrize("text, groesse, soll", [("1,2 g", "masse", ("g", 1.2)), ("500", "masse", ("mg", 500)),
+                                                 ("250 ul", "volumen", ("ul", 250)), ("0,5 l", "volumen", ("ml", 500)),
+                                                 ("2 mol", "n", ("n", 2000)), ("5 mol-%", "eq", ("molpct", 5)), ("", "eq", ("", None))])
+def test_lies_menge(text, groesse, soll):
+    assert kern.lies_menge(text, groesse) == soll
+
+
+@pytest.mark.parametrize("text", ["0", "-1", "abc", "1.2.3", "5 mL"])
+def test_lies_menge_lehnt_ab(text):
+    with pytest.raises(ValueError):
+        kern.lies_menge(text, "masse")
+
+
+def test_bezug_wechseln_und_loeschen_aendert_keine_mengen():
+    rows = buli_ansatz()
+    kern.setze_ein(rows, Stoff(name="Kat", m=100.0, given="molpct", value=5), KATALYSATOR)
+    vorher = [o.n for o in kern.rechne(rows).rows]
+    kern.setze_bezug(rows, rows[1])
+    assert [r.ref for r in rows].count(True) == 1 and rows[1].ref
+    assert [o.n for o in kern.rechne(rows).rows] == pytest.approx(vorher)
+    kern.entferne(rows, rows[1])
+    assert rows[0].ref
+    assert [o.n for o in kern.rechne(rows).rows] == pytest.approx([vorher[0], *vorher[2:]])
+
+
+def test_verschieben():
+    rows = buli_ansatz()
+    a, b = rows[0], Stoff(name="B", m=10.0)
+    kern.setze_ein(rows, b, EDUKT)
+    kern.setze_ein(rows, b, EDUKT, 0)
+    assert rows[0] is b and rows[1] is a and a.ref
+    kern.setze_ein(rows, a, PRODUKT)
+    assert a.value is None and not a.ref and b.ref  # Einwaage wird nicht zur Ausbeute
+
+
+def test_speichern_laden_beschaedigt_und_papierkorb(tmp_path):
+    j = Journal(tmp_path)
+    e = j.neu("Lithiierung")
+    e.rows = buli_ansatz()
+    e.schritte = [kern.Schritt("Zutropfen", "−78 °C", "2026-01-01T10:00:00+01:00", "2026-01-01T11:30:05+01:00")]
+    j.speichere(e)
+    assert Journal(tmp_path).experimente["LJ-001"] == e
+    assert e.schritte[0].dauer() == "1:30:05"
+    kaputt = tmp_path / "Experimente/LJ-002/reaktion.json"
+    kaputt.parent.mkdir()
+    kaputt.write_text("{halb", encoding="utf-8")
+    j = Journal(tmp_path)
+    assert len(j.fehler) == 1 and j.neu().id == "LJ-003"
+    j.loesche(j.experimente["LJ-003"])
+    assert (tmp_path / "Papierkorb/LJ-003/reaktion.json").exists() and j.neu().id == "LJ-004"
+    (tmp_path / "molekuele.json").write_text("{", encoding="utf-8")
+    with pytest.raises(OSError):
+        Journal(tmp_path).speichere_molekuele()
+
+
+def test_messdaten(tmp_path):
+    j = Journal(tmp_path / "journal")
+    e = j.neu()
+    bruker = tmp_path / "Probe7/10"
+    bruker.mkdir(parents=True)
+    (bruker / "fid").write_bytes(b"x")
+    assert j.haenge_an(e, bruker).name == "Probe7_10"
+    assert j.haenge_an(e, bruker).name == "Probe7_10 (2)"
+    with pytest.raises(ValueError):
+        j.haenge_an(e, tmp_path)
+    j.entferne_datei(e, j.dateien(e)[0])
+    assert [p.name for p in j.dateien(e)] == ["Probe7_10 (2)"] and (bruker / "fid").exists()
+
+
+def test_backup_und_wiederherstellen(tmp_path):
+    j = Journal(tmp_path / "journal")
+    j.haenge_an(j.neu("A"), __file__)
+    cloud = tmp_path / "cloud"
+    cloud.mkdir()
+    for k in range(20):
+        (cloud / f"Laborjournal_20200101-0000{k:02d}.zip").write_bytes(b"")
+    (cloud / "Laborjournal_wichtig.zip").write_bytes(b"")
+    datei = kern.sichere(j.ordner, cloud)
+    assert len(kern.sicherungen(cloud)) == kern.BACKUPS and kern.sicherungen(cloud)[0] == datei
+    assert (cloud / "Laborjournal_wichtig.zip").exists()
+    kern.stelle_her(datei, tmp_path / "neu")
+    neu = Journal(tmp_path / "neu")
+    assert neu.experimente == j.experimente and len(neu.dateien(neu.experimente["LJ-001"])) == 1
+    with pytest.raises(ValueError):
+        kern.stelle_her(datei, tmp_path / "neu")
+    with pytest.raises(ValueError):
+        kern.sichere(j.ordner, j.ordner / "Experimente")
+
+
+def test_bericht(tmp_path, app):
+    import zipfile
+
+    e = kern.Experiment("LJ-001", "Lithiierung | Test", rows=buli_ansatz(), text="Unter Argon.\n\nDann erwärmt.",
+                        schritte=[kern.Schritt("Zutropfen", "−78 °C", "2026-01-01T10:00:00+01:00")])
+    messung = tmp_path / "ir.csv"
+    e.analysen = {"ir.csv": "IR|ATR"}
+    bericht.schreibe_markdown(e, [messung], tmp_path / "b.md")
+    md = (tmp_path / "b.md").read_text(encoding="utf-8")
+    assert md.startswith("# Lithiierung | Test") and "n-BuLi (2,5 M in Hexan)" in md and "4,40 mL" in md
+    assert "IR\\|ATR" in md and (tmp_path / "b-schema.png").stat().st_size > 1000
+    assert md.index("b-schema.png") < md.index("Eingesetzte Stoffe") < md.index("Unter Argon.")
+    bericht.schreibe_word(e, [messung], tmp_path / "b.docx")
+    with zipfile.ZipFile(tmp_path / "b.docx") as z:
+        assert "Dann erwärmt." in z.read("word/document.xml").decode() and "word/media/schema.png" in z.namelist()
+    assert json.dumps(e.schritte[0].text)

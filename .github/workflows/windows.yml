@@ -1,0 +1,72 @@
+name: Windows-Build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "**/pyproject.toml"
+      - name: Installieren
+        run: pip install -e vendor/peakwerk pytest pyinstaller
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest -q
+      - name: Programm bauen
+        run: >
+          pyinstaller --noconfirm --windowed --name laborjournal --paths . --paths vendor/peakwerk --copy-metadata gemmi
+          --collect-submodules peakwerk
+          --add-data "vendor/peakwerk/peakwerk/ir/vendor;peakwerk/ir/vendor"
+          --add-data "vendor/peakwerk/peakwerk/ir/data;peakwerk/ir/data"
+          --add-data "vendor/peakwerk/peakwerk/nmr/data;peakwerk/nmr/data"
+          --add-data "vendor/peakwerk/peakwerk/nmr/vendor;peakwerk/nmr/vendor"
+          --add-data "vendor/peakwerk/peakwerk/dc/data;peakwerk/dc/data"
+          --add-data "vendor/peakwerk/peakwerk/beispiel;peakwerk/beispiel"
+          --add-data "vendor/peakwerk/peakwerk/icon.png;peakwerk"
+          --add-data "laborjournal/icon.png;laborjournal" --icon tools/icon.ico
+          tools/start.py
+      - name: Gebautes Programm starten (Rauchtest)
+        timeout-minutes: 4  # eine Fehlermeldung (Dialog) würde sonst ewig warten
+        shell: pwsh
+        run: |
+          $env:LABORJOURNAL_SMOKE = "1"
+          $p = Start-Process dist/laborjournal/laborjournal.exe -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "laborjournal.exe endete mit $($p.ExitCode)" }
+          $env:PEAKWERK_SMOKE = "1"
+          $d = "vendor/peakwerk/tests/data"
+          $p = Start-Process dist/laborjournal/laborjournal.exe -ArgumentList "--peakwerk", $d, "$d/ir/aceton.jdx" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Peakwerk im Laborjournal endete mit $($p.ExitCode)" }
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $v = python -c "import laborjournal; print(laborjournal.__version__)"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /DVersion=$v tools\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: laborjournal-setup
+          retention-days: 7
+          path: dist/laborjournal-setup.exe
+      - name: Release (bei Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/laborjournal-setup.exe

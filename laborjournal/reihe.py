@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from peakwerk import ansatz, ui
 
 from . import kern, suche
+from .nummern import fett, ohne
 from .kern import Experiment, Stoff
 
 Qt = QtCore.Qt
@@ -246,7 +247,7 @@ def _prozent(wert: float | None) -> str:
     return "" if wert is None else f"{wert:.0f} %"
 
 
-def tabelle(experimente: list[Experiment]) -> tuple[list[str], list[list[str]]]:
+def tabelle(experimente: list[Experiment], nummern: dict | None = None) -> tuple[list[str], list[list[str]]]:
     """(Kopf, Zeilen): eine Zeile je Ansatz, dazu nur die Bedingungen, die sich unterscheiden, und die Ergebnisse."""
     paare = [list(zip(e.rows, kern.rechne(e.rows).rows)) for e in experimente]
     kopf, spalten = ["Ansatz"], [[e.id for e in experimente]]
@@ -257,7 +258,8 @@ def tabelle(experimente: list[Experiment]) -> tuple[list[str], list[list[str]]]:
             spalten.append([w or "–" for w in werte])
 
     for rolle in kern.GRUPPEN:
-        stoffe = [{(suche._schluessel(s), "" if rolle == kern.PRODUKT else suche._menge(s, o)): ansatz.label(s)
+        stoffe = [{(suche._schluessel(s), "" if rolle == kern.PRODUKT else suche._menge(s, o)):
+                   ansatz.label(s) + (f" ({n})" if (n := fett(nummern, s)) else "")
                    for s, o in p if s.role == rolle} for p in paare]
         gleich = set.intersection(*(set(x) for x in stoffe)) if stoffe else set()
         rest = [{k: name for k, name in x.items() if k not in gleich} for x in stoffe]
@@ -298,9 +300,9 @@ class Seite(QtWidgets.QWidget):
                                               objectName="muted"), stretch_last=True))
         lay.addWidget(self.tabelle, 1)
 
-    def zeige(self, titel: str, experimente: list[Experiment]) -> None:
-        self.titel, self.experimente = titel, experimente
-        kopf, zeilen = tabelle(experimente)
+    def zeige(self, titel: str, experimente: list[Experiment], nummern: dict | None = None) -> None:
+        self.titel, self.experimente, self.nummern = titel, experimente, nummern
+        kopf, zeilen = tabelle(experimente, nummern)
         t = self.tabelle
         t.clear()
         t.setColumnCount(len(kopf))
@@ -309,8 +311,8 @@ class Seite(QtWidgets.QWidget):
         t.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         for r, werte in enumerate(zeilen):
             for c, text in enumerate(werte):
-                item = QtWidgets.QTableWidgetItem(text)
-                item.setToolTip(text)
+                item = QtWidgets.QTableWidgetItem(ohne(text))
+                item.setToolTip(ohne(text))
                 t.setItem(r, c, item)
         t.resizeRowsToContents()
         t.scrollToTop()

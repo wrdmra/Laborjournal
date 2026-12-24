@@ -12,7 +12,7 @@ from pathlib import Path
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
-from . import auswertung, kern
+from . import auswertung, dcplatte, kern
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
 EMU_JE_PIXEL = 9525
@@ -55,7 +55,8 @@ def literatur(e: kern.Experiment) -> str:
 def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None = None,
             spektren: list[tuple[Path, str]] = ()) -> list[tuple]:
     """``("titel"|"abschnitt"|"produkt"|"kopf"|"text", Text)``, ``("seite",)``, ``("schema", SVG)``,
-    ``("tabelle", Zeilen mit Kopfzeile, Breitenanteile)`` und ``("bild", Pfad, Unterschrift[, Bildpunkte])``.
+    ``("tabelle", Zeilen mit Kopfzeile, Breitenanteile)``, ``("bild", Pfad, Unterschrift[, Bildpunkte])`` und
+    ``("platte", DC, Unterschrift)``.
     ``hinweise`` sammelt, was im Bericht fehlt."""
     res = kern.rechne(e.rows)
     b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema", _schema(e))]
@@ -89,6 +90,7 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
         b += [("kopf", "Dünnschichtchromatographie"),
               ("tabelle", [["Zeitpunkt", "Laufmittel", "Detektion", "Rf-Werte", "Ergebnis"],
                            *([zeitpunkt(d.zeit), d.laufmittel, d.detektion, d.rf, d.ergebnis] for d in e.dc)], (17, 23, 14, 20, 26))]
+    b += [("platte", d, " · ".join(x for x in ("DC", zeitpunkt(d.zeit), d.laufmittel) if x)) for d in e.dc if d.flecken]
     if e.aufreinigungen:
         b += [("kopf", "Aufreinigung"),
               ("tabelle", [["Art", "Angaben", "Bemerkung"], *([a.art, a.angaben(), a.bemerkung] for a in e.aufreinigungen)], (24, 44, 32))]
@@ -107,6 +109,25 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
 
 def merkmale(r: kern.Stoff) -> str:
     return ", ".join(x for x in (r.aussehen, f"Smp. {r.schmelzpunkt}" if r.schmelzpunkt else "", r.herkunft) if x)
+
+
+def ansatzzettel(e: kern.Experiment) -> list[tuple]:
+    """Blatt für den Abzug: was einzuwiegen ist, mit Platz zum Eintragen und Abhaken; ``("linien",)`` füllt den Rest (nur PDF)."""
+    def molmasse(m):
+        return "" if m is None else f"{m:.2f}".replace(".", ",")
+
+    zeilen = [[name(r), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True), mmol(o.n),
+               "" if o.eq is None else ansatz.eq_text(r, o.eq, True), "", "□"]
+              for r, o in zip(e.rows, kern.rechne(e.rows).rows) if r.role != kern.PRODUKT]
+    datum = f"{datetime.fromisoformat(e.angelegt):%d.%m.%Y}"
+    b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {datum}"), ("schema", _schema(e)),
+                      ("text", f"Temperatur: {e.temperatur or '____________'}      Zeit: {e.zeit or '____________'}")]
+    if zeilen:
+        b.append(("tabelle", [["Stoff", "M / (g/mol)", "Masse", "Volumen", "n", "Äq.", "tatsächlich", "OK"], *zeilen],
+                  (24, 11, 11, 11, 12, 11, 15, 5), 7))
+    if e.text.strip():
+        b += [("kopf", "Durchführung"), ("text", e.text.strip())]
+    return b + [("kopf", "Notizen"), ("linien",)]
 
 
 # ------------------------------------------------------------------ Projekt und Experimentalteil
@@ -162,7 +183,7 @@ def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str
     saetze += [(f"{ansatz.label(r)}: " if len(produkte) > 1 else "") + f"Smp. {r.schmelzpunkt}" for r, _ in produkte if r.schmelzpunkt]
     if dc := next((d for d in reversed(e.dc) if d.rf.strip()), None):  # die letzte DC zeigt am ehesten das Produkt
         rf = dc.rf.strip()
-        saetze.append((rf if rf.lower().startswith("rf") else f"Rf = {rf}") + (f" ({dc.laufmittel})" if dc.laufmittel else ""))
+        saetze.append((rf if rf.lower().startswith("rf") else f"Rf: {rf}" if ";" in rf else f"Rf = {rf}") + (f" ({dc.laufmittel})" if dc.laufmittel else ""))
     if saetze:
         b.append(("text", " ".join(s.rstrip(".") + "." for s in saetze)))
     b += [("text", z.rstrip(".") + ".") for z in auswertung.zeilen(dateien, hinweise)]
@@ -214,6 +235,10 @@ def schreibe_word(b: list[tuple], ziel: Path) -> None:
                 out += [("p", zeile) for zeile in args[0].splitlines()]
             elif art == "tabelle":
                 out.append(("table", args[0], [BREITE * a // 100 for a in args[1]]))
+            elif art == "platte":
+                img, datei = dcplatte.bild(args[0]), Path(tmp) / f"platte{len(out)}.png"
+                if img.save(str(datei), "PNG"):
+                    out += [("img", datei, args[1], img.width() * EMU_JE_PIXEL // 4, img.height() * EMU_JE_PIXEL // 4), ("p", args[1])]
             elif art == "bild":
                 kante = args[2] if len(args) > 2 else 1400
                 bild = lade_bild(args[0], kante, kante)
@@ -222,7 +247,7 @@ def schreibe_word(b: list[tuple], ziel: Path) -> None:
                     continue  # nicht lesbar: steht in der Tabelle „Analytik“
                 k = min(1, 5940000 / (bild.width() * EMU_JE_PIXEL), 3000000 / (bild.height() * EMU_JE_PIXEL))
                 out += [("img", datei, args[1], *(round(x * EMU_JE_PIXEL * k) for x in (bild.width(), bild.height()))), ("p", args[1])]
-            else:
+            elif art == "schema":
                 png = Path(tmp) / ("schema.png" if not (Path(tmp) / "schema.png").exists() else f"schema{len(out)}.png")
                 if groesse := _schema_png(args[0], png):
                     bb, h = groesse
@@ -246,7 +271,7 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
     doc = QtGui.QTextDocument()
     doc.documentLayout().setPaintDevice(w)  # Schriftgrößen wie auf dem Papier, nicht wie am Bildschirm
     doc.setDefaultFont(QtGui.QFont("Arial", 10))
-    teile, neue_seite, bilder = [], False, 0
+    teile, neue_seite, bilder, linien = [], False, 0, False
 
     def bild(img, b_px: float, h_px: float) -> str:
         nonlocal bilder
@@ -272,7 +297,8 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
             elif art == "tabelle":
                 zeilen = ["<tr>" + "".join(f"<{z} align='left' width='{a}%'>{text(x)}</{z}>" for x, a in zip(zeile, args[1])) + "</tr>"
                           for zeile, z in zip(args[0], ["th"] + ["td"] * len(args[0]))]
-                teile.append("<table border='1' cellspacing='0' cellpadding='3' width='100%' style='font-size:8pt;"
+                luft = args[2] if len(args) > 2 else 3  # Ansatzzettel: Platz zum Hineinschreiben
+                teile.append(f"<table border='1' cellspacing='0' cellpadding='{luft}' width='100%' style='font-size:8pt;"
                              f"border-collapse:collapse'><thead>{zeilen[0]}</thead>{''.join(zeilen[1:])}</table>")
             elif art == "bild":
                 kante = args[2] if len(args) > 2 else 1400
@@ -281,7 +307,12 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
                     # Spektren auf volle Breite, Fotos höchstens 83 mm hoch wie in Word
                     k = (breite - 10) / img.width() if len(args) > 2 else min(1, 314 / img.height())
                     teile.append(f"<p>{bild(img, img.width() * k, img.height() * k)}<br>{text(args[1])}</p>")
-            else:
+            elif art == "platte":
+                img = dcplatte.bild(args[0])
+                teile.append(f"<p>{bild(img, img.width() / 4, img.height() / 4)}<br>{text(args[1])}</p>")
+            elif art == "linien":
+                linien = True
+            elif art == "schema":
                 png = Path(tmp) / "schema.png"
                 if groesse := _schema_png(args[0], png):
                     teile.append(f"<p>{bild(QtGui.QImage(str(png)), *groesse)}</p>")
@@ -302,6 +333,16 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
         maler.setClipRect(ctx.clip)
         doc.documentLayout().draw(maler, ctx)
         maler.restore()
+    if linien:  # Schreiblinien im Abstand von 8 mm bis zum Seitenende
+        abstand = 8 / 25.4 * w.resolution()
+        y = doc.documentLayout().blockBoundingRect(doc.lastBlock()).bottom() % hoehe + abstand
+        if y + 2 * abstand > hoehe:
+            w.newPage()
+            y = abstand
+        maler.setPen(QtGui.QPen(QtGui.QColor("#999999"), 1))
+        while y <= hoehe:
+            maler.drawLine(QtCore.QPointF(0, y), QtCore.QPointF(breite, y))
+            y += abstand
     maler.end()
     del w
     if not datei.commit():
@@ -353,6 +394,10 @@ def schreibe_markdown(b: list[tuple], ziel: Path) -> None:
             zeilen = ["| " + " | ".join(z.replace("|", "\\|").replace("\n", " ") for z in zeile) + " |" for zeile in args[0]]
             zeilen.insert(1, "|" + " --- |" * len(args[1]))
             out.append("\n".join(zeilen))
+        elif art == "platte":
+            datei = frei("dc")
+            if dcplatte.bild(args[0]).save(str(datei), "PNG"):
+                out.append(f"![{args[1]}](<{datei.name}>)")
         elif art == "bild":
             kante = args[2] if len(args) > 2 else 1400
             bild = lade_bild(args[0], kante, kante)
@@ -360,7 +405,7 @@ def schreibe_markdown(b: list[tuple], ziel: Path) -> None:
                 datei = frei(args[0].stem)
                 if bild.save(str(datei), "PNG"):
                     out.append(f"![{args[1]}](<{datei.name}>)")
-        else:
+        elif art == "schema":
             png = frei("schema")
             if _schema_png(args[0], png):
                 out.append(f"![Reaktionsschema](<{png.name}>)")

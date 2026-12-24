@@ -20,7 +20,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswertung, bericht, kern, papierkorb, suche, update, vergleich
+from . import __version__, auswertung, bericht, dcplatte, kern, papierkorb, suche, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1073,6 +1073,7 @@ class DCListe(QtWidgets.QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.eintraege: list[kern.DC] = []
+        self.fotos = lambda: []  # Fotos der offenen Reaktion, setzt das Hauptfenster
         self.tabelle = QtWidgets.QTableWidget(0, 6)
         self.tabelle.setHorizontalHeaderLabels(["Zeitpunkt", "Laufmittel", "Detektion", "Rf-Werte", "Ergebnis", ""])
         self.tabelle.verticalHeader().hide()
@@ -1103,11 +1104,18 @@ class DCListe(QtWidgets.QWidget):
             self.geaendert.emit()
             QtCore.QTimer.singleShot(0, self, self.zeige)
 
+    def _platte(self, d: kern.DC) -> None:
+        dialog = dcplatte.PlattenDialog(self, d, self.fotos())
+        dialog.geaendert.connect(self.geaendert)
+        dialog.exec()
+        dialog.deleteLater()
+        QtCore.QTimer.singleShot(0, self, self.zeige)  # erst nach dem Klick: die Zeile samt Knopf entsteht neu
+
     def zeige(self) -> None:
         t = self.tabelle
         t.blockSignals(True)
         t.setRowCount(len(self.eintraege))
-        for c, b in ((0, 135), (1, 200), (2, 120), (3, 170), (5, 110)):
+        for c, b in ((0, 125), (1, 135), (2, 90), (3, 150), (5, 200)):
             t.setColumnWidth(c, b)
         for i, d in enumerate(self.eintraege):
             for c, text in enumerate((bericht.zeitpunkt(d.zeit), d.laufmittel, d.detektion, d.rf, d.ergebnis)):
@@ -1117,7 +1125,12 @@ class DCListe(QtWidgets.QWidget):
                 if c == 0:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 t.setItem(i, c, item)
-            t.setCellWidget(i, 5, ui.button("Entfernen", lambda d=d: self._entferne(d)))
+            knoepfe = QtWidgets.QWidget()
+            lay = ui.row(ui.button("Platte …", lambda d=d: self._platte(d), "Platte zeichnen und Rf-Werte ablesen"),
+                         ui.button("Entfernen", lambda d=d: self._entferne(d)))
+            lay.setContentsMargins(2, 0, 2, 0)
+            knoepfe.setLayout(lay)
+            t.setCellWidget(i, 5, knoepfe)
             t.setRowHeight(i, 40)
         t.blockSignals(False)
         t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(self.eintraege) + 4)
@@ -1831,6 +1844,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.bausteine.meldung.connect(self.melde)
         self.analytik.bilder.itemClicked.connect(lambda item: self.oeffne_datei(item.data(Qt.ItemDataRole.UserRole)))
         self.dc.geaendert.connect(self._geaendert)
+        self.dc.fotos = lambda: [p for p in self.journal.dateien(self.e) if p.suffix.lower() in bericht.BILDER]
         self.aufreinigung.geaendert.connect(self._geaendert)
         self.protokoll.uhr.timeout.connect(self._klingle)
         self.literatur.geaendert.connect(self._geaendert)
@@ -1858,7 +1872,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         duplizieren = kuerzel("Duplizieren …", "Ctrl+D", lambda: (self.setFocus(), self.dupliziere(self.e)))
         kuerzel("Zurück", "Alt+Left", self.zurueck)
         m.addSeparator()
-        self.braucht_e = [duplizieren, m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
+        self.braucht_e = [duplizieren, kuerzel("Ansatzzettel drucken …", "Ctrl+P", self.drucke_zettel),
+                          m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
                           m.addAction("Bericht als PDF …", lambda: self.exportiere("pdf")),
                           m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
                           m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", experimentalteil=True)),
@@ -2757,6 +2772,20 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if meldung:
             QtWidgets.QMessageBox.information(self, "Bericht gespeichert", "\n\n".join(meldung))
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
+
+    def drucke_zettel(self) -> None:
+        """Als PDF öffnen und im PDF-Programm drucken."""
+        if self.e is None or not self.speichere():
+            return
+        # jedes Mal ein neuer Ordner: eine noch geöffnete Datei ließe sich unter Windows nicht ersetzen
+        ziel = Path(tempfile.mkdtemp(prefix="ansatzzettel-")) / f"Ansatzzettel {self.e.id}.pdf"
+        try:
+            bericht.schreibe(bericht.ansatzzettel(self.e), ziel)
+        except OSError as err:
+            melde(self, f"Der Ansatzzettel wurde nicht erstellt:\n{err}")
+            return
+        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel))):
+            melde(self, f"Kein Programm für PDF-Dateien gefunden. Der Zettel liegt hier:\n{ziel}")
 
     # -------------------------------------------------------------- Backup
     def _backupordner(self) -> Path | None:

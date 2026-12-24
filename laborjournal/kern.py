@@ -278,6 +278,12 @@ class DC:
     detektion: str = ""
     rf: str = ""
     ergebnis: str = ""
+    # gezeichnete Platte (dcplatte.py), alles als Verhältnisse; leer = keine
+    bahnen: list[str] = field(default_factory=list)
+    flecken: list[list] = field(default_factory=list)  # [Bahn, Rf, x]
+    foto: str = ""  # Dateiname in Daten/, leer = gezeichnet
+    linien: list[float] = field(default_factory=list)  # [Front, Start] auf dem Foto
+    bahn_x: list[float] = field(default_factory=list)
 
 
 # Art → zugehörige Angaben (Feld, Beschriftung); eine Bemerkung gibt es bei jeder Art

@@ -662,7 +662,7 @@ class Zellen(QtWidgets.QStyledItemDelegate):
 
 SUCHT_NAMEN = sprache.merke("Name wird gesucht …")
 KEIN_PUBCHEM = sprache.merke("PubChem antwortet gerade nicht, neuer Versuch folgt (oder Name eintragen: Doppelklick)")
-UNBEKANNT = sprache.merke("PubChem und CACTUS kennen dazu keinen Namen, bitte selbst eintragen: Doppelklick")
+UNBEKANNT = sprache.merke("PubChem und CACTUS durchsucht, kein Name gefunden, bitte selbst eintragen: Doppelklick")
 
 
 class Reaktionstabelle(QtWidgets.QTreeWidget):

@@ -720,7 +720,7 @@ def test_name_unbekannt_bleibt_ruhig(w):
     w._merke_stoff(s)
     zusatz = lambda: w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ)  # noqa: E731
     assert "wird gesucht" in zusatz()
-    warte(lambda: "keinen Namen" in zusatz())  # sonst sähe es aus, als hätte das Programm es vergessen
+    warte(lambda: "kein Name gefunden" in zusatz())  # sonst sähe es aus, als hätte das Programm es vergessen
     w._zeige()
     QtWidgets.QApplication.processEvents()
     assert len(anfragen) == 2 and "cactus" in anfragen[1] and "selbst eintragen" in zusatz()

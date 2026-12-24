@@ -205,8 +205,20 @@ def test_cactus_springt_ein():
         raise ConnectionError("HTTP 500") if "cactus" in u else LookupError()
     with pytest.raises(LookupError):
         kern.hole_name(s, url, unbekannt)
-    with pytest.raises(stoffdaten.Unbekannt, match="Diese Struktur steht nicht bei PubChem"):
+    with pytest.raises(stoffdaten.Unbekannt, match="in keinem der beiden"):
         stoffdaten.hole(s, unbekannt)
+
+    def cactus_aus(u):
+        raise ConnectionError("HTTP 503") if "cactus" in u else LookupError()
+    with pytest.raises(stoffdaten.Unbekannt, match="CACTUS antwortet gerade nicht"):  # nicht behaupten, es sei durchsucht
+        stoffdaten.hole(s, cactus_aus)
+
+    def nur_name(u):
+        if u.endswith("/iupac_name"):
+            return "1-Bromo-4-methoxybenzene"
+        raise LookupError
+    with pytest.raises(stoffdaten.Unbekannt, match="CACTUS kennt sie"):
+        stoffdaten.hole(s, nur_name)
 
     def offline_(u):
         raise ConnectionError("HTTP 503")

@@ -65,9 +65,6 @@ def _cid(art: str, frage: str, fetch) -> int:
                 return cid
         except (LookupError, ValueError, KeyError, TypeError):
             pass
-    if art == "inchikey":
-        raise Unbekannt(t("Diese Struktur steht nicht bei PubChem, und auch CACTUS nennt keine CAS-Nummer. Name und Stoffdaten bitte "
-                          "selbst eintragen; Summenformel und Molmasse kommen aus der Struktur."))
     raise Unbekannt(t("PubChem kennt diesen Stoff nicht eindeutig. Mit Struktur oder CAS-Nummer klappt es eher."))
 
 
@@ -76,6 +73,18 @@ def _cactus_cas(s: kern.Stoff, fetch) -> list[str]:
         return [x for x in kern.cactus(s, "cas", fetch) if mol.cas_valid(x)]
     except ConnectionError:
         return []  # nur eine Ergänzung
+
+
+def _nirgends(s: kern.Stoff, fetch) -> str:
+    """Meldung, wenn PubChem die Struktur nicht führt und CACTUS keine CAS-Nummer lieferte."""
+    try:
+        if kern.cactus(s, "iupac_name", fetch):
+            return t("PubChem und CACTUS wurden durchsucht: PubChem führt diese Struktur nicht, CACTUS kennt sie, nennt aber keine "
+                     "CAS-Nummer. Die Stoffdaten bitte selbst eintragen.")
+    except ConnectionError:
+        return t("PubChem führt diese Struktur nicht, und CACTUS antwortet gerade nicht. Bitte später noch einmal versuchen.")
+    return t("PubChem und CACTUS wurden durchsucht: Diese Struktur steht in keinem der beiden Verzeichnisse. Name und Stoffdaten "
+             "bitte selbst eintragen; Summenformel und Molmasse kommen aus der Struktur.")
 
 
 def hole(s: kern.Stoff, fetch, cache: Path | None = None) -> dict:
@@ -94,6 +103,8 @@ def hole(s: kern.Stoff, fetch, cache: Path | None = None) -> dict:
     except Unbekannt:
         if cas := _cactus_cas(s, fetch):
             return {"cid": None, "cas": cas, "cactus": True, **{k: [] for k in ABSCHNITTE}}
+        if art == "inchikey":
+            raise Unbekannt(_nirgends(s, fetch)) from None
         raise
     d = {"cid": cid, "cas": []}
     try:

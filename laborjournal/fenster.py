@@ -1241,7 +1241,7 @@ class Textbausteine(QtWidgets.QPushButton):
 
     def __init__(self, text: Freitext) -> None:
         super().__init__("Textbausteine")
-        self.text = text
+        self.feld = text
         self.journal: Journal | None = None
         menue = QtWidgets.QMenu(self)
         menue.setToolTipsVisible(True)
@@ -1255,7 +1255,7 @@ class Textbausteine(QtWidgets.QPushButton):
         for name, b in zip(titel, liste):
             m.addAction(name, lambda b=b: self.einfuegen(b.text)).setToolTip(b.text)
         m.addSeparator()
-        m.addAction("Markierten Text als Baustein speichern …", self._neu).setEnabled(self.text.textCursor().hasSelection())
+        m.addAction("Markierten Text als Baustein speichern …", self._neu).setEnabled(self.feld.textCursor().hasSelection())
         for wort, fn in (("Umbenennen", self._benenne_um), ("Löschen", self._loesche)):
             unter = m.addMenu(wort)
             unter.setEnabled(bool(liste))
@@ -1263,16 +1263,16 @@ class Textbausteine(QtWidgets.QPushButton):
                 unter.addAction(name, lambda b=b, fn=fn: fn(b))
 
     def einfuegen(self, baustein: str) -> None:
-        c = self.text.textCursor()
+        c = self.feld.textCursor()
         start = c.selectionStart()
-        if start and not str(self.text.document().characterAt(start - 1)).isspace():
+        if start and not str(self.feld.document().characterAt(start - 1)).isspace():
             baustein = " " + baustein
         c.beginEditBlock()  # ein Strg+Z nimmt den ganzen Baustein zurück, nicht auch das zuvor Getippte
         c.insertText(baustein)
         c.endEditBlock()
-        platz = self.text.document().find("…", start)
-        self.text.setTextCursor(platz if not platz.isNull() and platz.selectionEnd() <= c.position() else c)
-        self.text.setFocus()
+        platz = self.feld.document().find("…", start)
+        self.feld.setTextCursor(platz if not platz.isNull() and platz.selectionEnd() <= c.position() else c)
+        self.feld.setFocus()
 
     def _name(self, titel: str, vorher: str) -> str:
         name, ok = QtWidgets.QInputDialog.getText(self, titel, "Name", text=vorher)
@@ -1287,7 +1287,7 @@ class Textbausteine(QtWidgets.QPushButton):
             self.meldung.emit("")
 
     def _neu(self) -> None:
-        text = self.text.textCursor().selectedText().replace("\u2029", "\n").strip()  # Qt trennt Absätze mit U+2029
+        text = self.feld.textCursor().selectedText().replace("\u2029", "\n").strip()  # Qt trennt Absätze mit U+2029
         if text and (name := self._name("Neuer Textbaustein", " ".join(text.split())[:40])):
             self._speichere([*self.journal.bausteine, kern.Baustein(name, text)])
 

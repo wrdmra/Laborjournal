@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -60,6 +61,10 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
     if dateien:
         b += [("kopf", "Analytik"),
               ("tabelle", [["Messung", "Datei"], *([e.analysen.get(p.name, ""), p.name] for p in dateien)], (50, 50))]
+    if e.literatur:
+        b += [("kopf", "Literatur"),
+              ("text", "\n".join(f"[{i}] " + " – ".join(x for x in (z.text, z.link) if x)
+                                 for i, z in enumerate(e.literatur, 1)))]
     return b
 
 
@@ -110,7 +115,8 @@ def schreibe_markdown(e: kern.Experiment, dateien: list[Path], ziel: Path) -> No
         elif art == "kopf":
             out.append(f"## {args[0]}")
         elif art == "text":
-            out.append(args[0])
+            # zwei Leerzeichen am Ende = Zeilenumbruch in Markdown
+            out.append(re.sub(r"(?<=\S)\n(?=\S)", "  \n", args[0]))
         elif art == "tabelle":
             zeilen = ["| " + " | ".join(z.replace("|", "\\|").replace("\n", " ") for z in zeile) + " |" for zeile in args[0]]
             zeilen.insert(1, "|" + " --- |" * len(args[1]))

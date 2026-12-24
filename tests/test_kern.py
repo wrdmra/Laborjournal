@@ -112,6 +112,17 @@ def test_backup_und_wiederherstellen(tmp_path):
         kern.sichere(j.ordner, j.ordner / "Experimente")
 
 
+@pytest.mark.parametrize("text, link, rest", [
+    ("10.1021/ja01565a001", "https://doi.org/10.1021/ja01565a001", ""),
+    ("doi: 10.1002/anie.201900001.", "https://doi.org/10.1002/anie.201900001", ""),
+    ("https://onlinelibrary.wiley.com/doi/pdf/10.1002/anie.1?x=1", "https://doi.org/10.1002/anie.1", ""),
+    ("https://www.orgsyn.org/demo.aspx?prep=CV1P0001", "https://www.orgsyn.org/demo.aspx?prep=CV1P0001", ""),
+    ("Organikum, 24. Aufl., S. 500", "", "Organikum, 24. Aufl., S. 500")])
+def test_literatur(text, link, rest):
+    z = kern.Literatur.lies(text)
+    assert (z.link, z.text) == (link, rest)
+
+
 def test_bericht(tmp_path, app):
     import zipfile
 
@@ -119,9 +130,11 @@ def test_bericht(tmp_path, app):
                         schritte=[kern.Schritt("Zutropfen", "−78 °C", "2026-01-01T10:00:00+01:00")])
     messung = tmp_path / "ir.csv"
     e.analysen = {"ir.csv": "IR|ATR"}
+    e.literatur = [kern.Literatur("https://doi.org/10.1/x", "Muster 1999")]
     bericht.schreibe_markdown(e, [messung], tmp_path / "b.md")
     md = (tmp_path / "b.md").read_text(encoding="utf-8")
     assert md.startswith("# Lithiierung | Test") and "n-BuLi (2,5 M in Hexan)" in md and "4,40 mL" in md
+    assert "[1] Muster 1999 – https://doi.org/10.1/x" in md
     assert "IR\\|ATR" in md and (tmp_path / "b-schema.png").stat().st_size > 1000
     assert md.index("b-schema.png") < md.index("Eingesetzte Stoffe") < md.index("Unter Argon.")
     bericht.schreibe_word(e, [messung], tmp_path / "b.docx")

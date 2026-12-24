@@ -1,6 +1,6 @@
 """Datenmodell und Ablage des Journals (ohne Oberfläche). Gerechnet wird mit ``peakwerk.ansatz``.
 
-Ablage: ``<Journal>/molekuele.json``, ``<Journal>/Experimente/LJ-001/reaktion.json`` und daneben ``Daten/`` mit den
+Ablage: ``<Journal>/molekuele.json``, ``<Journal>/projekte.json`` (Ordnerbaum), ``<Journal>/Experimente/LJ-001/reaktion.json`` und daneben ``Daten/`` mit den
 Messdateien. Gelöschtes wandert nach ``<Journal>/Papierkorb``."""
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import uuid
 import zipfile
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
@@ -128,6 +129,48 @@ class Schritt:
         return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 
+@dataclass
+class Projekt:
+    """Ordner in der Seitenleiste; ``eltern`` leer = oberste Ebene."""
+    name: str
+    eltern: str = ""
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+
+
+@dataclass
+class Literatur:
+    link: str = ""  # vollständige Adresse, bei DOI https://doi.org/…
+    text: str = ""
+
+    @classmethod
+    def lies(cls, eingabe: str) -> "Literatur":
+        """DOI (auch als „doi:…“ oder Verlagsadresse), Internetadresse oder freie Angabe wie „Organikum, S. 500“."""
+        t = eingabe.strip()
+        if not re.search(r"\s", t) or t.lower().startswith("doi"):
+            if m := re.search(r"10\.\d{4,9}/[^\s?#]+", t):
+                doi = m[0].rstrip(".,;")
+                return cls("https://doi.org/" + re.sub(r"/(full|pdf|abstract|epdf)$", "", doi))
+            if re.match(r"https?://", t):
+                return cls(t)
+        return cls(text=t)
+
+    @property
+    def doi(self) -> str:
+        return self.link.removeprefix("https://doi.org/") if self.link.startswith("https://doi.org/") else ""
+
+
+def zitat(antwort: str) -> str:
+    """Crossref-Antwort → „Autoren, Titel, Zeitschrift Jahr, Band, Seiten“."""
+    d = json.loads(antwort)["message"]
+    autoren = [" ".join(x for x in (a.get("given"), a.get("family") or a.get("name")) if x) for a in d.get("author", [])]
+    if len(autoren) > 3:
+        autoren = [autoren[0] + " et al."]
+    jahr = str(((d.get("issued") or {}).get("date-parts") or [[None]])[0][0] or "")
+    zeitschrift = ((d.get("short-container-title") or d.get("container-title") or [""])[0] + " " + jahr).strip()
+    titel = re.sub(r"<[^>]+>", "", (d.get("title") or [""])[0])
+    return ", ".join(x for x in ("; ".join(autoren), titel, zeitschrift, d.get("volume"), d.get("page")) if x)
+
+
 def _bekannt(cls, d: dict) -> dict:
     return {f.name: d[f.name] for f in fields(cls) if f.name in d}
 
@@ -144,12 +187,15 @@ class Experiment:
     rows: list[Stoff] = field(default_factory=list)
     schritte: list[Schritt] = field(default_factory=list)
     analysen: dict[str, str] = field(default_factory=dict)  # Dateiname in Daten/ → Bezeichnung
+    projekt: str = ""  # Kennung des Projekts, leer = ohne
+    literatur: list[Literatur] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Experiment":
         e = cls(**_bekannt(cls, d))
         e.rows = [Stoff.from_dict(r) for r in e.rows]
         e.schritte = [Schritt(**_bekannt(Schritt, s)) for s in e.schritte]
+        e.literatur = [Literatur(**_bekannt(Literatur, x)) for x in e.literatur]
         return e
 
     def schema(self) -> str:
@@ -172,27 +218,57 @@ class Journal:
                 self.experimente[e.id] = e
             except (OSError, ValueError, TypeError, AttributeError) as err:
                 self.fehler.append(f"{f}: {err}")
-        self.molekuele: list[Stoff] = []
-        self._molekuele_lesbar = True
-        if self._molekueldatei.exists():
-            try:
-                self.molekuele = [Stoff.from_dict(d) for d in json.loads(self._molekueldatei.read_text(encoding="utf-8"))]
-            except (OSError, ValueError, TypeError, AttributeError) as err:
-                self._molekuele_lesbar = False
-                self.fehler.append(f"{self._molekueldatei}: {err}")
+        self._beschaedigt: set[str] = set()
+        self.molekuele: list[Stoff] = self._lies("molekuele.json", Stoff.from_dict)
+        self.projekte: list[Projekt] = self._lies("projekte.json", lambda d: Projekt(**_bekannt(Projekt, d)))
 
     @property
     def _basis(self) -> Path:
         return self.ordner / "Experimente"
 
-    @property
-    def _molekueldatei(self) -> Path:
-        return self.ordner / "molekuele.json"
+    def _lies(self, name: str, lies) -> list:
+        datei = self.ordner / name
+        if not datei.exists():
+            return []
+        try:
+            return [lies(d) for d in json.loads(datei.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError, AttributeError) as err:
+            self._beschaedigt.add(name)
+            self.fehler.append(f"{datei}: {err}")
+            return []
 
-    def neu(self, name: str = "") -> Experiment:
+    def _schreibe(self, name: str, eintraege: list) -> None:
+        if name in self._beschaedigt:
+            raise OSError(f"{self.ordner / name} ist beschädigt und wird nicht überschrieben.")
+        write_text(self.ordner / name, json.dumps([asdict(x) for x in eintraege], ensure_ascii=False, indent=1))
+
+    # -------------------------------------------------------------- Projekte
+    def speichere_projekte(self) -> None:
+        self._schreibe("projekte.json", self.projekte)
+
+    def pfad(self, projekt: str) -> list[Projekt]:
+        """Projekt mit seinen übergeordneten, oberstes zuerst; leer bei unbekannter Kennung."""
+        nach_id, weg = {p.id: p for p in self.projekte}, []
+        while (p := nach_id.get(projekt)) and p not in weg:
+            weg.insert(0, p)
+            projekt = p.eltern
+        return weg
+
+    def verschiebe_projekt(self, p: Projekt, eltern: str) -> bool:
+        """``False``, wenn das Ziel im Projekt selbst liegt."""
+        if p in self.pfad(eltern):
+            return False
+        p.eltern = eltern
+        self.speichere_projekte()
+        return True
+
+    def ist_leer(self, p: Projekt) -> bool:
+        return not (any(q.eltern == p.id for q in self.projekte) or any(e.projekt == p.id for e in self.experimente.values()))
+
+    def neu(self, name: str = "", projekt: str = "") -> Experiment:
         nummern = [int(m[1]) for d in (self._basis, self.ordner / "Papierkorb") if d.is_dir()
                    for p in d.iterdir() if (m := re.match(r"LJ-(\d+)", p.name))]
-        e = Experiment(f"LJ-{max(nummern, default=0) + 1:03d}", name)
+        e = Experiment(f"LJ-{max(nummern, default=0) + 1:03d}", name, projekt=projekt)
         (self._basis / e.id).mkdir()
         self.speichere(e)
         self.experimente[e.id] = e
@@ -202,9 +278,7 @@ class Journal:
         write_text(self._basis / e.id / "reaktion.json", json.dumps(asdict(e), ensure_ascii=False, indent=1))
 
     def speichere_molekuele(self) -> None:
-        if not self._molekuele_lesbar:
-            raise OSError(f"{self._molekueldatei} ist beschädigt und wird nicht überschrieben.")
-        write_text(self._molekueldatei, json.dumps([asdict(m) for m in self.molekuele], ensure_ascii=False, indent=1))
+        self._schreibe("molekuele.json", self.molekuele)
 
     def loesche(self, e: Experiment) -> None:
         (self.ordner / "Papierkorb").mkdir(exist_ok=True)

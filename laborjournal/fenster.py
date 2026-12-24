@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import urllib.parse
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +29,10 @@ QLineEdit#titel { font-size: 15pt; font-weight: 600; border: 1px solid transpare
 QLineEdit#titel:hover { border-color: #dedcd7; }
 QLineEdit#titel:focus { border-color: #1f6c9f; }
 QTreeWidget::item { padding: 5px 4px; }
+QTreeWidget#projekte { background: transparent; border: none; }
+QTreeWidget#projekte::item { padding: 4px 2px; }
+QTreeWidget#projekte::item:hover { background: #efeee9; }
+QTreeWidget#projekte::item:selected { background: #e8e7e2; color: #111111; }
 QPushButton#datei { border: none; background: transparent; color: #1f6c9f; text-align: left; padding: 2px 6px; }
 QPushButton#datei:hover { text-decoration: underline; }
 """
@@ -51,13 +57,25 @@ def zeile(*teile) -> QtWidgets.QHBoxLayout:
     return lay
 
 
+def struktur_svg(smiles: str, w: int, h: int) -> bytes:
+    """Struktur ganz in Schwarz (``mol.svg`` färbt Heteroatome)."""
+    from rdkit.Chem.Draw import rdMolDraw2D
+
+    d = rdMolDraw2D.MolDraw2DSVG(w, h)
+    d.drawOptions().useBWAtomPalette()
+    d.drawOptions().clearBackground = False
+    rdMolDraw2D.PrepareAndDrawMolecule(d, mol.mol(Stoff(smiles=smiles)))
+    d.FinishDrawing()
+    return d.GetDrawingText().encode()
+
+
 def strukturbild(smiles: str, w: int, h: int) -> QtGui.QPixmap:
     bild = QtGui.QPixmap(w * 2, h * 2)
     bild.setDevicePixelRatio(2)
     bild.fill(Qt.GlobalColor.white)
     if smiles and mol.kind(smiles) == "smiles":
         maler = QtGui.QPainter(bild)
-        QtSvg.QSvgRenderer(QtCore.QByteArray(mol.svg(Stoff(smiles=smiles), w * 2, h * 2).encode())).render(
+        QtSvg.QSvgRenderer(QtCore.QByteArray(struktur_svg(smiles, w * 2, h * 2))).render(
             maler, QtCore.QRectF(0, 0, w, h))
         maler.end()
     return bild
@@ -68,8 +86,9 @@ def stoff_aus(m: mol.Molecule) -> Stoff:
 
 
 def zeichne(parent, smiles: str) -> mol.Molecule | None:
-    from peakwerk.mol.editor import EditorDialog
+    from peakwerk.mol.editor import COLORS, EditorDialog
 
+    COLORS.clear()  # auch im Editor alle Atome schwarz; Valenzfehler bleiben rot
     start = mol.parse_local(smiles, "smiles") if smiles and mol.kind(smiles) == "smiles" else None
     d = EditorDialog(parent, start)
     return d.molecule() if d.exec() else None
@@ -741,6 +760,109 @@ class Analytik(QtWidgets.QWidget):
             self.abgelegt.emit(pfade)
 
 
+# ------------------------------------------------------------------ Literatur
+class Literaturliste(QtWidgets.QWidget):
+    geaendert = QtCore.Signal()
+    hinzu = QtCore.Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.eintraege: list[kern.Literatur] = []
+        self.eingabe = QtWidgets.QLineEdit(placeholderText="DOI, Link oder freie Angabe, z. B. 10.1021/ja01565a001")
+        self.eingabe.setToolTip("Zu einer DOI werden Autoren, Titel und Zeitschrift bei Crossref abgefragt; gesendet wird nur die DOI.")
+        self.eingabe.returnPressed.connect(self._hinzu)
+        self.tabelle = QtWidgets.QTableWidget(0, 3)
+        self.tabelle.setHorizontalHeaderLabels(["Quelle", "Link (Klick öffnet)", ""])
+        self.tabelle.verticalHeader().hide()
+        self.tabelle.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        self.tabelle.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tabelle.itemChanged.connect(self._text)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(zeile(self.eingabe, ui.button("Hinzufügen", self._hinzu)))
+        lay.addWidget(self.tabelle)
+
+    def _hinzu(self) -> None:
+        if text := self.eingabe.text().strip():
+            self.eingabe.clear()
+            self.hinzu.emit(text)
+
+    def _text(self, item) -> None:
+        self.eintraege[item.row()].text = item.text().strip()
+        self.geaendert.emit()
+
+    def _entferne(self, z) -> None:
+        self.eintraege[:] = [x for x in self.eintraege if x is not z]
+        self.geaendert.emit()
+        QtCore.QTimer.singleShot(0, self, self.zeige)
+
+    def zeige(self) -> None:
+        t = self.tabelle
+        t.blockSignals(True)
+        t.setRowCount(len(self.eintraege))
+        t.setColumnWidth(1, 230)
+        t.setColumnWidth(2, 110)
+        for i, z in enumerate(self.eintraege):
+            item = QtWidgets.QTableWidgetItem(z.text)
+            item.setToolTip(z.text)
+            t.setItem(i, 0, item)
+            if z.link:
+                knopf = ui.button((z.doi or z.link).replace("&", "&&"),
+                                  lambda z=z: QtGui.QDesktopServices.openUrl(QtCore.QUrl(z.link)))
+                knopf.setToolTip(z.link)
+                knopf.setObjectName("datei")
+                t.setCellWidget(i, 1, knopf)
+            else:
+                t.removeCellWidget(i, 1)
+            leer = QtWidgets.QTableWidgetItem()
+            leer.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            t.setItem(i, 1, leer)
+            t.setCellWidget(i, 2, ui.button("Entfernen", lambda z=z: self._entferne(z)))
+            t.setRowHeight(i, 44)
+        t.blockSignals(False)
+        t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 44 * len(self.eintraege) + 4)
+        t.setVisible(bool(self.eintraege))
+
+
+# ------------------------------------------------------------------ Projektbaum (links)
+def _natuerlich(text: str) -> list:
+    """„Versuch 2“ vor „Versuch 10“."""
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.findall(r"\d+|\D+", text.lower())]
+
+
+class Projektbaum(QtWidgets.QTreeWidget):
+    """Projekte und Unterprojekte als Ordner, darin die Reaktionen. Jede Zeile trägt Projekt-Kennung oder Experiment-Nummer."""
+    verschoben = QtCore.Signal(str, str, str)  # Art, Kennung, Zielprojekt
+    PROJEKT, EXPERIMENT = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
+
+    def __init__(self) -> None:
+        super().__init__(objectName="projekte")
+        self.setColumnCount(2)
+        self.setHeaderHidden(True)
+        self.header().setStretchLastSection(False)
+        self.header().setMinimumSectionSize(30)
+        self.header().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        self.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Fixed)
+        self.setColumnWidth(1, 32)
+        self.setIndentation(14)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.setDragDropMode(self.DragDropMode.InternalMove)
+
+    def dropEvent(self, e) -> None:
+        """Nur melden; das Hauptfenster ändert die Daten und baut den Baum neu auf."""
+        quelle, ziel = self.currentItem(), self.itemAt(e.position().toPoint())
+        e.setDropAction(Qt.DropAction.IgnoreAction)
+        e.accept()
+        if ziel is not None and ziel.data(0, self.EXPERIMENT):
+            ziel = ziel.parent()
+        if quelle is not None and ziel is not quelle:
+            art = "experiment" if quelle.data(0, self.EXPERIMENT) else "projekt"
+            kennung = quelle.data(0, self.EXPERIMENT) or quelle.data(0, self.PROJEKT)
+            ordner = ziel.data(0, self.PROJEKT) if ziel is not None else ""
+            QtCore.QTimer.singleShot(0, self, lambda: self.verschoben.emit(art, kennung, ordner))
+
+
 # ------------------------------------------------------------------ Hauptfenster
 class Hauptfenster(QtWidgets.QMainWindow):
     def __init__(self, ordner: Path) -> None:
@@ -758,15 +880,18 @@ class Hauptfenster(QtWidgets.QMainWindow):
         # links
         self.suche = QtWidgets.QLineEdit(placeholderText="Suchen", clearButtonEnabled=True)
         self.suche.textChanged.connect(self._zeige_liste)
-        self.liste = QtWidgets.QListWidget()
-        self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.liste = Projektbaum()
         self.liste.currentItemChanged.connect(lambda item, _: self._gewaehlt(item))
+        self.liste.itemExpanded.connect(lambda item: self._klappe(item, True))
+        self.liste.itemCollapsed.connect(lambda item: self._klappe(item, False))
+        self.liste.customContextMenuRequested.connect(self._baummenue)
+        self.liste.verschoben.connect(self._verschiebe)
         self.backup_status = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         links = QtWidgets.QWidget(objectName="sidebar")
         lay = QtWidgets.QVBoxLayout(links)
         lay.addWidget(QtWidgets.QLabel("Laborjournal", objectName="brand"))
-        lay.addWidget(ui.button("Neue Reaktion", self.neue_reaktion, primary=True))
         lay.addWidget(self.suche)
+        lay.addWidget(ui.button("Neues Projekt …", self.neues_projekt))
         lay.addWidget(self.liste, 1)
         lay.addWidget(self.backup_status)
 
@@ -789,6 +914,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.text = QtWidgets.QPlainTextEdit(placeholderText="Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …")
         self.text.setMinimumHeight(220)
         self.analytik = Analytik()
+        self.literatur = Literaturliste()
         abschnitt = lambda t: QtWidgets.QLabel(t, objectName="abschnitt")  # noqa: E731
         blatt = QtWidgets.QWidget(objectName="blatt")
         lay = QtWidgets.QVBoxLayout(blatt)
@@ -808,10 +934,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.text)
         lay.addWidget(abschnitt("Analytik"))
         lay.addWidget(self.analytik)
+        lay.addWidget(abschnitt("Literatur"))
+        lay.addWidget(self.literatur)
         lay.addStretch(1)
         seite = QtWidgets.QScrollArea(objectName="seite", widgetResizable=True)
         seite.setWidget(blatt)
-        leer = QtWidgets.QLabel("Noch keine Reaktion geöffnet.\nLinks „Neue Reaktion“ anlegen oder eine auswählen.",
+        leer = QtWidgets.QLabel("Keine Reaktion geöffnet.\nLinks ein Projekt anlegen und mit „+“ Unterprojekte und Reaktionen einfügen.",
                                 objectName="dropTitle", alignment=Qt.AlignmentFlag.AlignCenter)
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(leer)
@@ -849,6 +977,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
             teil.meldung.connect(self.melde)
         self.analytik.tabelle.itemChanged.connect(self._bezeichnung)
         self.analytik.abgelegt.connect(self.haenge_an)
+        self.literatur.geaendert.connect(self._geaendert)
+        self.literatur.hinzu.connect(self._neue_literatur)
+        self.fetch = fetch_text
         self.molekuele.geaendert.connect(self._molekuele_geaendert)
         self.molekuele.einsetzen.connect(self._einsetzen)
         self.backupuhr = QtCore.QTimer(self, interval=3_600_000)
@@ -895,9 +1026,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.molekuele.setze(self.journal.molekuele)
         self.suche.clear()
         self._zeige_liste()
-        self.liste.setCurrentRow(0)
-        if self.e is None:
-            self._zeige()
+        self._zeige()
         self.melde("Nicht lesbar, bitte aus einem Backup zurückholen:\n" + "\n".join(self.journal.fehler)
                    if self.journal.fehler else "")
         self._zeige_backup()
@@ -909,28 +1038,69 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     # -------------------------------------------------------------- Liste
     def _zeige_liste(self) -> None:
-        begriff = self.suche.text().strip().lower()
-        self.liste.blockSignals(True)
-        self.liste.clear()
-        for e in sorted(self.journal.experimente.values(), key=lambda e: (len(e.id), e.id), reverse=True):
-            if begriff in " ".join((e.id, e.name, e.text, *(r.name for r in e.rows))).lower():
-                item = QtWidgets.QListWidgetItem()
-                item.setData(Qt.ItemDataRole.UserRole, e.id)
-                self._beschrifte(item, e)
-                self.liste.addItem(item)
-                if e is self.e:
-                    self.liste.setCurrentItem(item)
-        self.liste.blockSignals(False)
+        j, begriff = self.journal, self.suche.text().strip().lower()
+        zu = set(einstellungen().value("zugeklappt", "").split())
+        treffer = [e for e in j.experimente.values() if begriff in " ".join(
+            (e.id, e.name, e.text, *(r.name for r in e.rows), *(p.name for p in j.pfad(e.projekt)))).lower()]
+        sichtbar = {p.id for e in treffer for p in j.pfad(e.projekt)} if begriff else {p.id for p in j.projekte}
+        baum = self.liste
+        baum.blockSignals(True)
+        baum.clear()
+        knoten = {}
+
+        def ordner(p: kern.Projekt):
+            if p.id not in knoten:
+                weg = j.pfad(p.eltern)
+                item = QtWidgets.QTreeWidgetItem(ordner(weg[-1]) if weg and p not in weg else baum, [p.name])
+                item.setData(0, baum.PROJEKT, p.id)
+                item.setIcon(0, self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_DirIcon))
+                schrift = item.font(0)
+                schrift.setBold(True)
+                item.setFont(0, schrift)
+                plus = QtWidgets.QToolButton(text="+", toolTip="Reaktion oder Unterprojekt hinzufügen",
+                                             accessibleName=f"In {p.name} hinzufügen")
+                plus.clicked.connect(lambda: self._neu_menue(p).exec(plus.mapToGlobal(plus.rect().bottomLeft())))
+                baum.setItemWidget(item, 1, plus)
+                knoten[p.id] = item
+            return knoten[p.id]
+
+        for p in sorted(j.projekte, key=lambda p: _natuerlich(p.name)):
+            if p.id in sichtbar:
+                ordner(p)
+        for e in sorted(treffer, key=lambda e: (len(e.id), e.id)):
+            item = QtWidgets.QTreeWidgetItem(knoten.get(e.projekt, baum))
+            item.setData(0, baum.EXPERIMENT, e.id)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled | Qt.ItemFlag.ItemIsDragEnabled)
+            self._beschrifte(item, e)
+            if e is self.e:
+                baum.setCurrentItem(item)
+        for kennung, item in knoten.items():
+            item.setExpanded(bool(begriff) or kennung not in zu)
+        baum.blockSignals(False)
 
     @staticmethod
     def _beschrifte(item, e: Experiment) -> None:
-        item.setText(f"{e.name or 'Ohne Namen'}\n{e.id} · {datetime.fromisoformat(e.angelegt):%d.%m.%Y} · {e.status}")
+        item.setText(0, f"{e.name or 'Ohne Namen'}\n{e.id} · {e.status}")
+        item.setToolTip(0, f"{e.name}\n{datetime.fromisoformat(e.angelegt):%d.%m.%Y}".strip())
+
+    def _eintrag(self, e: Experiment):
+        it = QtWidgets.QTreeWidgetItemIterator(self.liste)
+        while item := it.value():
+            if item.data(0, self.liste.EXPERIMENT) == e.id:
+                return item
+            it += 1
+        return None
+
+    def _klappe(self, item, offen: bool) -> None:
+        if self.suche.text().strip():  # die Suche klappt nur vorübergehend auf
+            return
+        zu = set(einstellungen().value("zugeklappt", "").split())
+        (zu.discard if offen else zu.add)(item.data(0, self.liste.PROJEKT))
+        einstellungen().setValue("zugeklappt", " ".join(sorted(zu)))
 
     def _gewaehlt(self, item) -> None:
-        if item is None:
-            return
-        ziel = self.journal.experimente[item.data(Qt.ItemDataRole.UserRole)]
-        if ziel is self.e:
+        kennung = item.data(0, self.liste.EXPERIMENT) if item is not None else None
+        if not kennung or (ziel := self.journal.experimente[kennung]) is self.e:
             return
         if not self.speichere():  # Meldung steht schon da; beim alten Experiment bleiben, sonst ginge es verloren
             QtCore.QTimer.singleShot(0, self, self._zeige_liste)
@@ -939,14 +1109,79 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.melde("")
         self._zeige()
 
-    def neue_reaktion(self) -> None:
+    def neue_reaktion(self, projekt: str = "") -> None:
         if not self.speichere():
             return
-        self.e = self.journal.neu()
-        self.suche.clear()
-        self._zeige_liste()
+        self.e = self.journal.neu(projekt=projekt)
+        self._zeige_neu(projekt)
+        self.melde("")
         self._zeige()
         self.titel.setFocus()
+
+    def _zeige_neu(self, projekt: str) -> None:
+        """Baum neu aufbauen und die Ordner bis ``projekt`` aufklappen, damit der neue Eintrag zu sehen ist."""
+        zu = set(einstellungen().value("zugeklappt", "").split()) - {p.id for p in self.journal.pfad(projekt)}
+        einstellungen().setValue("zugeklappt", " ".join(sorted(zu)))
+        self.suche.clear()
+        self._zeige_liste()
+
+    # -------------------------------------------------------------- Projekte
+    def _projektname(self, titel: str, vorher: str = "") -> str:
+        name, ok = QtWidgets.QInputDialog.getText(self, titel, "Name", text=vorher)
+        return name.strip() if ok else ""
+
+    def neues_projekt(self, eltern: str = "") -> None:
+        if name := self._projektname("Neues Unterprojekt" if eltern else "Neues Projekt"):
+            self.journal.projekte.append(kern.Projekt(name, eltern))
+            self.journal.speichere_projekte()
+            self._zeige_neu(eltern)
+
+    def _benenne_um(self, p: kern.Projekt) -> None:
+        if name := self._projektname("Projekt umbenennen", p.name):
+            p.name = name
+            self.journal.speichere_projekte()
+            self._zeige_liste()
+            if self.e:
+                self._zeige_info()
+
+    def _loesche_projekt(self, p: kern.Projekt) -> None:
+        if not self.journal.ist_leer(p):
+            self.melde(f"„{p.name}“ ist nicht leer. Zuerst die Unterprojekte und Reaktionen verschieben oder löschen.")
+            return
+        self.journal.projekte.remove(p)
+        self.journal.speichere_projekte()
+        self._zeige_liste()
+
+    def _verschiebe(self, art: str, kennung: str, ziel: str) -> None:
+        if art == "projekt":
+            p = next(p for p in self.journal.projekte if p.id == kennung)
+            if not self.journal.verschiebe_projekt(p, ziel):
+                self.melde("Ein Projekt lässt sich nicht in sich selbst verschieben.")
+        else:
+            e = self.journal.experimente[kennung]
+            e.projekt = ziel
+            self.journal.speichere(e)
+        self._zeige_liste()
+        if self.e:
+            self._zeige_info()
+
+    def _neu_menue(self, p: kern.Projekt) -> QtWidgets.QMenu:
+        m = QtWidgets.QMenu(self)
+        m.addAction("Reaktion", lambda: self.neue_reaktion(p.id))
+        m.addAction("Unterprojekt …", lambda: self.neues_projekt(p.id))
+        return m
+
+    def _baummenue(self, punkt) -> None:
+        item = self.liste.itemAt(punkt)
+        kennung = item.data(0, self.liste.PROJEKT) if item else None
+        if not kennung:
+            return
+        p = next(p for p in self.journal.projekte if p.id == kennung)
+        m = self._neu_menue(p)
+        m.addSeparator()
+        m.addAction("Umbenennen …", lambda: self._benenne_um(p))
+        m.addAction("Löschen", lambda: self._loesche_projekt(p))
+        m.exec(self.liste.viewport().mapToGlobal(punkt))
 
     def loesche(self) -> None:
         frage = QtWidgets.QMessageBox.question(self, "Reaktion löschen", f"„{self.e.name or self.e.id}“ mit allen Messdaten in "
@@ -956,9 +1191,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.journal.loesche(self.e)
             self.e, self._ungespeichert = None, False
             self._zeige_liste()
-            self.liste.setCurrentRow(0)
-            if self.e is None:
-                self._zeige()
+            self._zeige()
 
     # -------------------------------------------------------------- Experiment
     def _zeige(self) -> None:
@@ -971,7 +1204,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.gespeichert.setText("")
         if e:
             self.status.setCurrentText(e.status)
-            self.info.setText(f"{e.id} · angelegt {bericht.zeitpunkt(e.angelegt)}")
+            self._zeige_info()
             self.temperatur.setText(e.temperatur)
             self.zeit.setText(e.zeit)
             self.text.setPlainText(e.text)
@@ -980,10 +1213,40 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.protokoll.schritte = e.schritte
             self.protokoll.zeige()
             self._zeige_dateien()
+            self.literatur.eintraege = e.literatur
+            self.literatur.zeige()
             self._zeige_schema()
         else:
             self.protokoll.schritte = []
         self._laedt = False
+
+    def _zeige_info(self) -> None:
+        self.info.setText(" · ".join([" / ".join(p.name for p in self.journal.pfad(self.e.projekt)) or "Ohne Projekt",
+                                      self.e.id, f"angelegt {bericht.zeitpunkt(self.e.angelegt)}"]))
+
+    def _neue_literatur(self, eingabe: str) -> None:
+        e, z = self.e, kern.Literatur.lies(eingabe)
+        e.literatur.append(z)
+        self._geaendert()
+        self.literatur.zeige()
+        if z.doi:
+            url = "https://api.crossref.org/works/" + urllib.parse.quote(z.doi, safe="")
+            ui.background(self, lambda: kern.zitat(self.fetch(url)), lambda r: self._zitat_da(e, z, r))
+
+    def _zitat_da(self, e: Experiment, z: kern.Literatur, ergebnis) -> None:
+        if z.text or not any(x is z for x in e.literatur):  # inzwischen selbst ausgefüllt oder entfernt
+            return
+        if isinstance(ergebnis, Exception):
+            if e is self.e:
+                self.melde("Zur DOI kamen keine Angaben (offline oder nicht bei Crossref). Der Link ist gespeichert, "
+                           "die Quelle lässt sich von Hand eintragen.")
+            return
+        z.text = ergebnis
+        if e is self.e:
+            self.literatur.zeige()
+            self._geaendert()
+        elif self.journal.experimente.get(e.id) is e:  # inzwischen eine andere Reaktion offen
+            self.journal.speichere(e)
 
     def _zeige_schema(self) -> None:
         self.schema.zeige(self.e)
@@ -991,9 +1254,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _einsetzen(self, s: Stoff, rolle: str) -> None:
         if self.e is None:
-            self.neue_reaktion()
-        if self.e is not None:
-            self.tabelle.setze_ein(s, rolle)
+            self.melde("Zuerst links eine Reaktion öffnen oder anlegen.")
+            return
+        self.tabelle.setze_ein(s, rolle)
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:
@@ -1003,7 +1266,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         e.temperatur, e.zeit = self.temperatur.text().strip(), self.zeit.text().strip()
         if self.sender() is not self.text:
             self._zeige_schema()
-        if (item := self.liste.currentItem()) and item.data(Qt.ItemDataRole.UserRole) == e.id:
+        if item := self._eintrag(e):
             self._beschrifte(item, e)
         self._ungespeichert = True
         self._merke()

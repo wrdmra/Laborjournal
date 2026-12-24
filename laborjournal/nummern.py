@@ -6,9 +6,9 @@ from __future__ import annotations
 import re
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from peakwerk import ansatz, ui
+from peakwerk import ui
 
-from . import kern, suche, syntheseweg
+from . import kern, sprache, suche, syntheseweg
 from .kern import Experiment, Stoff
 
 Qt = QtCore.Qt
@@ -152,7 +152,7 @@ class NummernDialog(QtWidgets.QDialog):
             t.setColumnWidth(spalte, breite)
         for r, k in enumerate(self.folge):
             s = stoffe[k]
-            for c, text in ((0, projekt.nummern.get(k, "")), (1, ""), (2, ansatz.label(s)), (3, "\n".join(vorkommen[k]))):
+            for c, text in ((0, projekt.nummern.get(k, "")), (1, ""), (2, sprache.label(s)), (3, "\n".join(vorkommen[k]))):
                 item = QtWidgets.QTableWidgetItem(text)
                 if c:
                     item.setFlags(Qt.ItemFlag.ItemIsEnabled)

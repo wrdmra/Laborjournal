@@ -8,7 +8,7 @@ from dataclasses import replace
 from PySide6 import QtCore, QtGui, QtWidgets
 from peakwerk import ansatz, ui
 
-from . import kern, suche
+from . import kern, sprache, suche
 from .nummern import fett, ohne
 from .kern import Experiment, Stoff
 
@@ -65,10 +65,10 @@ def variante(e: Experiment, werte: dict[Spalte, object]) -> Experiment:
     for (art, i), wert in sorted(werte.items(), key=lambda x: x[0][0] == MENGE):  # erst tauschen, dann Mengen
         if art == TAUSCH:
             rows[i] = _tausche(e.rows[i], res[i], wert)
-            namen.append(ansatz.label(wert))
+            namen.append(sprache.label(wert))
         elif art == MENGE:
             rows[i].given, rows[i].value = menge(wert, rows[i])
-            namen.append(f"{mengentext(rows[i].given, rows[i].value)} {ansatz.label(rows[i])}")
+            namen.append(f"{mengentext(rows[i].given, rows[i].value)} {sprache.label(rows[i])}")
         else:
             felder[art] = wert
             namen.append(wert)
@@ -150,14 +150,14 @@ class ReiheDialog(QtWidgets.QDialog):
         if art in (TEMPERATUR, ZEIT):
             return {TEMPERATUR: "Temperatur", ZEIT: "Zeit"}[art]
         s = self.e.rows[i]
-        return (f"{s.role} {ansatz.label(s)} austauschen" if art == TAUSCH else f"Menge von {ansatz.label(s)}").replace("&", "&&")
+        return (f"{s.role} {sprache.label(s)} austauschen" if art == TAUSCH else f"Menge von {sprache.label(s)}").replace("&", "&&")
 
     def _vorlage(self, spalte: Spalte) -> str:
         art, i = spalte
         if art in (TEMPERATUR, ZEIT):
             return getattr(self.e, art)
         s = self.e.rows[i]
-        return ansatz.label(s) if art == TAUSCH else mengentext(s.given, s.value) if s.value is not None else ""
+        return sprache.label(s) if art == TAUSCH else mengentext(s.given, s.value) if s.value is not None else ""
 
     def _spalte(self, spalte: Spalte, an: bool) -> None:
         if an:
@@ -181,7 +181,7 @@ class ReiheDialog(QtWidgets.QDialog):
             for c, spalte in enumerate(self.spalten):
                 wert = self.werte[r].get(spalte)
                 item = QtWidgets.QTableWidgetItem(self._vorlage(spalte) if wert is None else
-                                                  ansatz.label(wert) if isinstance(wert, Stoff) else wert)
+                                                  sprache.label(wert) if isinstance(wert, Stoff) else wert)
                 if wert is None:
                     item.setForeground(QtGui.QColor("#9a9891"))
                 if spalte[0] == TAUSCH:
@@ -259,7 +259,7 @@ def tabelle(experimente: list[Experiment], nummern: dict | None = None) -> tuple
 
     for rolle in kern.GRUPPEN:
         stoffe = [{(suche._schluessel(s), "" if rolle == kern.PRODUKT else suche._menge(s, o)):
-                   ansatz.label(s) + (f" ({n})" if (n := fett(nummern, s)) else "")
+                   sprache.label(s) + (f" ({n})" if (n := fett(nummern, s)) else "")
                    for s, o in p if s.role == rolle} for p in paare]
         gleich = set.intersection(*(set(x) for x in stoffe)) if stoffe else set()
         rest = [{k: name for k, name in x.items() if k not in gleich} for x in stoffe]

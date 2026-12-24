@@ -10,7 +10,7 @@ import re
 from PySide6 import QtCore, QtWidgets
 from peakwerk import ansatz, ui
 
-from . import kern, reihe
+from . import kern, reihe, sprache
 
 # Ø / mm, höchstens mg Rohprodukt bei ΔRf ≥ 0,2 und bei ΔRf ≥ 0,1, Laufmittel / mL, Fraktion / mL
 STILL = ((10, 100, 40, 100, 5), (20, 400, 160, 200, 10), (30, 900, 360, 400, 20), (40, 1600, 600, 600, 30), (50, 2500, 1000, 1000, 50))
@@ -90,13 +90,13 @@ def bilanz(a: kern.Aufreinigung) -> str:
             return ""
     if not summe:
         return ""
-    text = f"Zusammen {ansatz.mass_text(summe, True)}"
+    text = f"Zusammen {ansatz.mass_text(summe, sprache.deutsch())}"
     try:
         roh = mg(a.rohmasse)
     except ValueError:
         roh = None
     if roh:
-        text += f" von {ansatz.mass_text(roh, True)} Rohprodukt ({100 * summe / roh:.0f} %)"
+        text += f" von {ansatz.mass_text(roh, sprache.deutsch())} Rohprodukt ({100 * summe / roh:.0f} %)"
     return text
 
 

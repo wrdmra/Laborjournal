@@ -22,7 +22,7 @@ from peakwerk.ansatz import EDUKT, KATALYSATOR, LOESUNGSMITTEL, PRODUKT, REAGENZ
 from peakwerk.fileio import write_text
 from peakwerk.mol import core as mol
 
-from . import schema
+from . import schema, sprache
 
 GRUPPEN = {EDUKT: "Edukte", REAGENZ: "Reagenzien", KATALYSATOR: "Katalysatoren", LOESUNGSMITTEL: "Lösungsmittel",
            PRODUKT: "Produkte"}
@@ -159,11 +159,11 @@ def konzentration(rows: list[Stoff]) -> tuple[str, str] | None:
     teile = [(r, o.volume) for r, o in zip(rows, res.rows) if r.role != PRODUKT and (r.role == LOESUNGSMITTEL or r.conc is not None)]
     if not res.n_ref or any(v is None for _, v in teile) or not (gesamt := sum(v for _, v in teile)):
         return None
-    wert = f"{ansatz.sig(res.n_ref / gesamt, 2, True)} mol/L"  # mmol durch mL
-    name = ansatz.label(next(r for r in rows if r.ref))
-    summe = " + ".join(f"{ansatz.label(r)}{f' ({loesung(r)})' if r.conc is not None else ''} {ansatz.volume_text(v, True)}"
+    wert = f"{ansatz.sig(res.n_ref / gesamt, 2, sprache.deutsch())} mol/L"  # mmol durch mL
+    name = sprache.label(next(r for r in rows if r.ref))
+    summe = " + ".join(f"{sprache.label(r)}{f' ({loesung(r)})' if r.conc is not None else ''} {ansatz.volume_text(v, sprache.deutsch())}"
                        for r, v in teile)
-    return wert, f"{ansatz.sig(res.n_ref, 3, True)} mmol {name} (1 Äq.) in {ansatz.volume_text(gesamt, True)}: {summe}"
+    return wert, f"{ansatz.sig(res.n_ref, 3, sprache.deutsch())} mmol {name} (1 Äq.) in {ansatz.volume_text(gesamt, sprache.deutsch())}: {summe}"
 
 
 def setze_bezug(rows: list[Stoff], neu: Stoff | None) -> None:

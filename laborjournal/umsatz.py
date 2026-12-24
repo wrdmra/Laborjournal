@@ -8,7 +8,7 @@ from pathlib import Path
 
 from peakwerk import ansatz
 
-from . import auswertung, kern
+from . import auswertung, kern, sprache
 
 
 def zahl(wert: float, stellen: int = 2) -> str:
@@ -78,7 +78,7 @@ def _h(text: str, wessen: str) -> int:
 
 def theoretisch(e: kern.Experiment) -> list[tuple[str, float]]:
     """(Produkt, theoretische Stoffmenge in mmol), soweit berechenbar."""
-    return [(ansatz.label(r), o.theo_mass / o.m) for r, o in zip(e.rows, kern.rechne(e.rows).rows)
+    return [(sprache.label(r), o.theo_mass / o.m) for r, o in zip(e.rows, kern.rechne(e.rows).rows)
             if r.role == kern.PRODUKT and o.theo_mass and o.m]
 
 
@@ -135,5 +135,5 @@ def text(u: kern.NmrUmsatz) -> str:
     if u.ausbeute is not None:
         s += (f" NMR-Ausbeute {u.produktname}: {u.ausbeute:.0f} % (nicht isoliert; "
               f"{signal('interner Standard', u.standard, u.standard_integral, u.standard_h)}, "
-              f"{ansatz.sig(u.standard_mmol, 3, True)} mmol; theoretisch {ansatz.sig(u.theo_mmol, 3, True)} mmol Produkt).")
+              f"{ansatz.sig(u.standard_mmol, 3, sprache.deutsch())} mmol; theoretisch {ansatz.sig(u.theo_mmol, 3, sprache.deutsch())} mmol Produkt).")
     return s

@@ -89,7 +89,7 @@ def test_struktursuche_und_vergleich_im_fenster(w, monkeypatch):  # noqa: F811
     anlegen(w)
     u = w.uebersicht
     with monkeypatch.context() as m:
-        m.setattr(fenster, "zeichne", lambda parent, smiles: fenster.mol.parse_local("c1ccccc1", "smiles"))
+        m.setattr(fenster, "zeichne", lambda parent, smiles, suchen=False: fenster.mol.parse_local("c1ccccc1", "smiles"))
         w.struktursuche()
     assert u.count() == 3 and u.item(0).text().startswith("C\n") and "Genau dieses Molekül: Edukt Benzol" in u.item(0).text()
     w.beende_struktursuche()

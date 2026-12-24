@@ -20,7 +20,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswertung, bericht, kern, suche, update, vergleich
+from . import __version__, auswertung, bericht, kern, papierkorb, suche, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -123,13 +123,19 @@ def stoff_aus(m: mol.Molecule) -> Stoff:
     return Stoff(name=m.name, formula=m.formula, smiles=m.smiles, cid=m.cid, cas=m.cas)
 
 
-def zeichne(parent, smiles: str) -> mol.Molecule | None:
+def zeichne(parent, smiles: str, suchen: bool = False) -> mol.Molecule | None:
     from peakwerk.mol.editor import COLORS, EditorDialog
 
     COLORS.clear()  # auch im Editor alle Atome schwarz; Valenzfehler bleiben rot
     start = mol.parse_local(smiles, "smiles") if smiles and mol.kind(smiles) == "smiles" else None
     d = EditorDialog(parent, start)
     d.setMinimumWidth(900)  # schmaler wird aus „Aufräumen“, „Einpassen“, „Leeren“ ein „A…n“
+    if suchen:  # derselbe Editor wie beim Anlegen eines Stoffs: sagen, wozu er hier offen ist
+        d.setWindowTitle("Struktursuche")
+        d.layout().insertWidget(0, QtWidgets.QLabel("Zeichne ein Molekül oder nur einen Teil davon. „Suchen“ zeigt alle "
+                                                    "Reaktionen im Journal, in denen es vorkommt.", wordWrap=True))
+        knoepfe = d.findChild(QtWidgets.QDialogButtonBox)
+        knoepfe.button(knoepfe.StandardButton.Ok).setText("Suchen")
     return d.molecule() if d.exec() else None
 
 
@@ -1531,7 +1537,7 @@ class DuplizierDialog(QtWidgets.QDialog):
         knoepfe.addButton(ui.button("Duplizieren", self.accept, primary=True), QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         knoepfe.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(f"<b>{html.escape(e.name or e.id)}</b>", wordWrap=True))
+        lay.addWidget(QtWidgets.QLabel(f"<b>{html.escape(kern.anzeigename(e, e.id))}</b>", wordWrap=True))
         lay.addWidget(QtWidgets.QLabel("In welchen Ordner?"))
         lay.addWidget(self.baum, 1)
         lay.addWidget(QtWidgets.QLabel("Was übernehmen?"))
@@ -1617,7 +1623,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._gemeldet: set[tuple] = set()  # Schritte, deren Wecker schon geklingelt hat
 
         # links
-        self.suche = QtWidgets.QLineEdit(placeholderText="Suchen", clearButtonEnabled=True)
+        self.suche = QtWidgets.QLineEdit(placeholderText="Suchen", clearButtonEnabled=True, toolTip="Suchen (Strg+F)")
         self.suche.textChanged.connect(self._zeige_liste)
         self.struktur = ""  # SMILES der laufenden Struktursuche
         self.statusfilter = Auswahl()
@@ -1646,7 +1652,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         links = QtWidgets.QWidget(objectName="sidebar")
         lay = QtWidgets.QVBoxLayout(links)
         lay.addWidget(QtWidgets.QLabel("Laborjournal", objectName="brand"))
-        lay.addLayout(zeile(self.suche, ui.button("Struktur …", self.struktursuche, "Molekül oder Teilstruktur zeichnen und suchen")))
+        lay.addLayout(zeile(self.suche, ui.button("Struktursuche", self.struktursuche,
+                                                  "Zeichne ein Molekül und finde alle Reaktionen, in denen es vorkommt.")))
         lay.addWidget(self.statusfilter)
         lay.addWidget(self.filterhinweis)
         lay.addWidget(ui.button("Zuletzt bearbeitet", self.zeige_letzte, "Übersicht der letzten Reaktionen"))
@@ -1783,7 +1790,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay = QtWidgets.QHBoxLayout(kopf)
         lay.addWidget(self.titel, 1)
         lay.addWidget(self.kopftitel, 1)
-        duplizieren = ui.button("Duplizieren …", lambda: self.dupliziere(self.e), "Diese Reaktion als neuen Ansatz anlegen")
+        duplizieren = ui.button("Duplizieren …", lambda: self.dupliziere(self.e), "Diese Reaktion als neuen Ansatz anlegen (Strg+D)")
         self.braucht_e.append(duplizieren)
         self._nur_mit_e = (self.titel, self.status, self.gespeichert, duplizieren)
         for w in (self.gespeichert, self.status, duplizieren, menue):
@@ -1839,7 +1846,19 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _menue(self) -> QtWidgets.QMenu:
         m = QtWidgets.QMenu(self)
-        self.braucht_e = [m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
+
+        def kuerzel(text: str, taste: str, tun) -> QtGui.QAction:
+            a = m.addAction(text, tun)
+            a.setShortcut(QtGui.QKeySequence(taste))
+            self.addAction(a)  # nur im Menü gälte das Kürzel nicht
+            return a
+
+        kuerzel("Neue Reaktion", "Ctrl+N", self._neue_hier)
+        kuerzel("Suchen", "Ctrl+F", self._zur_suche)
+        duplizieren = kuerzel("Duplizieren …", "Ctrl+D", lambda: (self.setFocus(), self.dupliziere(self.e)))
+        kuerzel("Zurück", "Alt+Left", self.zurueck)
+        m.addSeparator()
+        self.braucht_e = [duplizieren, m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
                           m.addAction("Bericht als PDF …", lambda: self.exportiere("pdf")),
                           m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
                           m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", experimentalteil=True)),
@@ -1852,6 +1871,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.addAction("Journal-Ordner öffnen …", self.waehle_journal)
         m.addAction(f"Nach Updates suchen (Version {__version__})", lambda: self.suche_update(True))
         m.addSeparator()
+        m.addAction("Papierkorb …", self.zeige_papierkorb)
         self.braucht_e.append(m.addAction("Reaktion löschen …", self.loesche))
         return m
 
@@ -1899,7 +1919,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         treffer = {}
         for e in j.experimente.values():
             if status and e.status != status or begriff and begriff not in " ".join(
-                    (e.id, e.name, e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
+                    (e.id, kern.anzeigename(e, ""), e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
                      *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)),
                      *(p.name for p in j.pfad(e.projekt)))).lower():
                 continue
@@ -1922,7 +1942,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._zeige_liste()
 
     def struktursuche(self) -> None:
-        if (m := zeichne(self, self.struktur)) is None:
+        if (m := zeichne(self, self.struktur, suchen=True)) is None:
             return
         self.struktur = m.smiles
         if self.e:
@@ -2007,7 +2027,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         eintraege = []
         for e in treffer if weg or gefiltert else treffer[:15]:
             ort = " / ".join(p.name for p in j.pfad(e.projekt))
-            teile = (e.name or "Ohne Namen", " · ".join(filter(None, (e.id, e.status, suche.ausbeuten(e)))),
+            teile = (kern.anzeigename(e), " · ".join(filter(None, (e.id, e.status, suche.ausbeuten(e)))),
                      " · ".join(filter(None, (ort, f"geändert {zeiten[e.id]:%d.%m.%Y %H:%M}"))), passend[e.id][1])
             eintraege.append((e, "\n".join(filter(None, teile))))
         self.uebersicht.zeige(eintraege)
@@ -2093,8 +2113,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     @staticmethod
     def _beschrifte(item, e: Experiment) -> None:
-        item.setText(0, f"{e.name or 'Ohne Namen'}\n{e.id} · {e.status}")
-        item.setToolTip(0, f"{e.name}\n{datetime.fromisoformat(e.angelegt):%d.%m.%Y}".strip())
+        item.setText(0, f"{kern.anzeigename(e)}\n{e.id} · {e.status}")
+        item.setToolTip(0, f"{kern.anzeigename(e, '')}\n{datetime.fromisoformat(e.angelegt):%d.%m.%Y}".strip())
 
     def _eintrag(self, e: Experiment):
         it = QtWidgets.QTreeWidgetItemIterator(self.liste)
@@ -2133,6 +2153,62 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.melde("")
         self._zeige()
         self.titel.setFocus()
+
+    # -------------------------------------------------------------- Tastenkürzel
+    def _neue_hier(self) -> None:
+        self.setFocus()  # offene Zelle übernehmen
+        projekt = self.e.projekt if self.e else self.projekt
+        self.neue_reaktion(projekt if self.journal.pfad(projekt) else "")  # das Projekt kann inzwischen gelöscht sein
+
+    def _zur_suche(self) -> None:
+        self.suche.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.suche.selectAll()
+
+    def zurueck(self) -> None:
+        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich → Übersicht."""
+        self.setFocus()
+        if self.seiten.currentWidget() is self.messung:
+            self._zur_reaktion()
+        elif self.e:
+            it = QtWidgets.QTreeWidgetItemIterator(self.liste)
+            while (item := it.value()) and not (self.projekt and item.data(0, self.liste.PROJEKT) == self.projekt):
+                it += 1
+            if item:
+                self.liste.setCurrentItem(item)
+            else:
+                self.zeige_letzte()
+        elif self.start.currentWidget() is self.vergleich:
+            self._zeige_uebersicht()
+
+    def keyPressEvent(self, ev) -> None:
+        # Esc nicht beim Tippen und nicht im Spektrum: dort heißt es „zurück zum Zoom“
+        w = QtWidgets
+        tippt = isinstance(w.QApplication.focusWidget(), (w.QLineEdit, w.QPlainTextEdit, w.QTextEdit, w.QAbstractSpinBox, w.QComboBox))
+        spektrum = self.seiten.currentWidget() is self.messung and self.messung.datei
+        if ev.key() == Qt.Key.Key_Escape and not tippt and not spektrum:
+            self.zurueck()
+        else:
+            super().keyPressEvent(ev)
+
+    # -------------------------------------------------------------- Papierkorb
+    def zeige_papierkorb(self) -> None:
+        if not self.speichere():
+            return
+        d = papierkorb.PapierkorbDialog(self, self.journal, schemabild)
+        if not d.exec():
+            return
+        if self.messung:
+            self.messung.schliesse()  # sonst speicherte sie über die zurückgeholte Auswertung
+            self.seiten.setCurrentIndex(1)
+        try:
+            e, hinweis = papierkorb.hole_zurueck(self.journal, d.eintrag)
+        except OSError as err:
+            self.melde(f"Nicht zurückgeholt:\n{err}")
+            return
+        self.e = e
+        self._zeige_neu(e.projekt)
+        self._zeige()
+        self.melde(hinweis)
 
     def dupliziere(self, e: Experiment) -> None:
         d = DuplizierDialog(self, e, self.journal)
@@ -2220,7 +2296,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.exec(self.liste.viewport().mapToGlobal(punkt))
 
     def loesche(self) -> None:
-        frage = QtWidgets.QMessageBox.question(self, "Reaktion löschen", f"„{self.e.name or self.e.id}“ mit allen Messdaten in "
+        frage = QtWidgets.QMessageBox.question(self, "Reaktion löschen", f"„{kern.anzeigename(self.e, self.e.id)}“ mit allen Messdaten in "
                                                "den Ordner „Papierkorb“ des Journals verschieben?")
         if frage == QtWidgets.QMessageBox.StandardButton.Yes:
             if not self.speichere():
@@ -2326,6 +2402,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.journal.speichere(e)
 
     def _zeige_schema(self) -> None:
+        self.titel.setPlaceholderText(kern.vorschlag(self.e) or "Name des Experiments")  # grau: nur Vorschlag
         self.schema.zeige(self.e)
         c = kern.konzentration(self.e.rows)
         self.konzentration.setText(f"Konzentration: {c[0]}" if c else "")
@@ -2542,7 +2619,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if not neu:
             return
         self._gemeldet |= {(e.id, s.start) for e, s in neu}
-        text = "\n".join(f"{s.text} ({kern.uhr(s.soll)}) – {e.name or 'Ohne Namen'}, {e.id}" for e, s in neu)
+        text = "\n".join(f"{s.text} ({kern.uhr(s.soll)}) – {kern.anzeigename(e)}, {e.id}" for e, s in neu)
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, "Zeit abgelaufen", text, parent=self)
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.setWindowModality(Qt.WindowModality.NonModal)
@@ -2619,7 +2696,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         reihe = bericht.reihenfolge(j, projekt, _natuerlich) if projekt else [("", self.e)]
         weg = []
         if experimentalteil:
-            weg = [f"{e.id} {e.name} ({grund})" for _, e in reihe if (grund := bericht.ausgelassen(e))]
+            weg = [f"{e.id} {kern.anzeigename(e, '')} ({grund})" for _, e in reihe if (grund := bericht.ausgelassen(e))]
             reihe = [(u, e) for u, e in reihe if not bericht.ausgelassen(e)]
         if not reihe:
             QtWidgets.QMessageBox.information(self, "Laborjournal", "Es gibt keine Reaktion für den Bericht."
@@ -2637,7 +2714,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             if frage.clickedButton() is not weiter:
                 return
             mit_spektren = haken.isChecked()
-        titel = f"{projekt.name}" if projekt else f"{self.e.id} {self.e.name}"
+        titel = f"{projekt.name}" if projekt else f"{self.e.id} {kern.anzeigename(self.e, '')}"
         titel += " Experimentalteil" if experimentalteil else ""
         name = "".join("_" if c in '<>:"/\\|?*' else c for c in titel.strip())
         start = Path(einstellungen().value("export", "") or Path.home()) / f"{name}.{endung}"

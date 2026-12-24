@@ -58,7 +58,7 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
     ``("tabelle", Zeilen mit Kopfzeile, Breitenanteile)`` und ``("bild", Pfad, Unterschrift[, Bildpunkte])``.
     ``hinweise`` sammelt, was im Bericht fehlt."""
     res = kern.rechne(e.rows)
-    b: list[tuple] = [("titel", e.name or e.id), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema", _schema(e))]
+    b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema", _schema(e))]
 
     def molmasse(m):
         return "" if m is None else f"{m:.2f}".replace(".", ",")

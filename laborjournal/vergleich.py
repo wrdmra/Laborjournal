@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 from peakwerk import ui
 
-from . import suche
+from . import kern, suche
 from .kern import Experiment
 
 Qt = QtCore.Qt
@@ -42,7 +42,7 @@ class Vergleich(QtWidgets.QWidget):
         t.clear()
         t.setColumnCount(len(experimente))
         t.setRowCount(len(zeilen) + 1)
-        t.setHorizontalHeaderLabels([f"{e.name or 'Ohne Namen'}\n{e.id}" for e in experimente])
+        t.setHorizontalHeaderLabels([f"{kern.anzeigename(e)}\n{e.id}" for e in experimente])
         t.setVerticalHeaderLabels(["Schema", *(("≠ " if anders else "") + titel for titel, _, anders in zeilen)])
         for c, bild in enumerate(bilder):
             t.setColumnWidth(c, BILD.width() + 12)

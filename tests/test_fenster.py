@@ -722,3 +722,76 @@ def test_name_unbekannt_bleibt_ruhig(w):
     w._zeige()
     QtWidgets.QApplication.processEvents()
     assert len(anfragen) == 1 and "Name eintragen" in w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ)
+
+
+def test_nmr_mit_produkt_und_nur_noetigen_reitern(w):
+    w.neue_reaktion()
+    w.tabelle.setze_ein(Stoff(name="Ibuprofen", smiles="CC(C)Cc1ccc(cc1)C(C)C(=O)O", formula="C13H18O2"), kern.PRODUKT)
+    w.haenge_an([DATEN / "ibuprofen_1h", DATEN / "ir/aceton.jdx"])
+    ir, nmr = w.journal.dateien(w.e)
+    w.oeffne_datei(nmr)
+    v = w.messung.inhalt.views
+    assert v[0].smiles.text() == "CC(C)Cc1ccc(cc1)C(C)C(=O)O"
+    assert [i for i, x in enumerate(v) if hasattr(x, "stand")] == list(range(1, 17))  # nur NMR ist aufgebaut
+    v[0].smiles.setText("CCO")
+    w._zur_reaktion()
+
+    # Angaben zu einem nicht aufgebauten Reiter überstehen Öffnen, Ändern und Speichern
+    datei = w.journal.daten(w.e).parent / "Auswertung" / kern.NMR_AUSWERTUNG
+    d = json.loads(datei.read_text(encoding="utf-8"))
+    d["ms"] = {"formula": "C2H6O"}
+    datei.write_text(json.dumps(d), encoding="utf-8")
+    w.oeffne_datei(nmr)
+    v = w.messung.inhalt.views
+    assert v[0].smiles.text() == "CCO" and not w.messung.fehler.isVisible()  # eigene Eingabe bleibt
+    v[0].smiles.setText("CO")
+    w._zur_reaktion()
+    d = json.loads(datei.read_text(encoding="utf-8"))
+    assert d["ms"] == {"formula": "C2H6O"} and d["smiles"] == "CO"
+
+    w.oeffne_datei(ir)
+    v = w.messung.inhalt.views
+    assert v[1].path.name == "aceton.jdx" and not hasattr(v[1], "stand") and hasattr(v[2], "stand")
+
+
+def test_doppelklick_trifft_nichts_auf_der_neuen_seite(w):
+    from PySide6 import QtTest
+
+    w.neue_reaktion()
+    w.haenge_an([DATEN / "ibuprofen_1h"])
+    w.oeffne_datei(w.journal.dateien(w.e)[0])
+    knopf = w.messung.inhalt.views[0].findChild(QtWidgets.QPushButton)
+    klicks = []
+    knopf.clicked.disconnect()
+    knopf.clicked.connect(lambda: klicks.append(1))
+    klick = lambda: QtTest.QTest.mouseClick(knopf, QtCore.Qt.MouseButton.LeftButton)  # noqa: E731
+    klick()
+    assert not klicks
+    QtTest.QTest.qWait(QtWidgets.QApplication.doubleClickInterval() + 200)
+    klick()
+    assert klicks
+
+
+def test_mehrere_ordner_auf_einmal(w, tmp_path, monkeypatch):
+    for n in ("10", "11", "12"):
+        (tmp_path / "DA14" / n).mkdir(parents=True)
+    fenster.einstellungen().setValue("messordner", str(tmp_path / "DA14"))
+    w.neue_reaktion()
+
+    def waehle_zwei(d):
+        d.show()
+        liste = d.findChild(QtWidgets.QListView, "listView")
+        modell = liste.model()
+        zeilen = lambda: {modell.index(i, 0, liste.rootIndex()).data(): modell.index(i, 0, liste.rootIndex())  # noqa: E731
+                          for i in range(modell.rowCount(liste.rootIndex()))}
+        warte(lambda: {"10", "11", "12"} <= set(zeilen()))
+        for n in ("10", "12"):
+            liste.selectionModel().select(zeilen()[n], QtCore.QItemSelectionModel.SelectionFlag.Select
+                                          | QtCore.QItemSelectionModel.SelectionFlag.Rows)
+        d.accept()
+        return d.result()
+
+    monkeypatch.setattr(QtWidgets.QFileDialog, "exec", waehle_zwei)
+    w.analytik._ordner()
+    assert [p.name for p in w.journal.dateien(w.e)] == ["DA14_10", "DA14_12"]
+    assert Path(fenster.einstellungen().value("messordner")) == tmp_path / "DA14"

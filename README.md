@@ -31,18 +31,23 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    anderen Stoffe um. Weitere Edukte beginnen ebenfalls mit 1 Äquivalent. Beim Produkt ergibt die isolierte Masse die Ausbeute.
 5. **Lösungen** wie n-BuLi 2,5 M in Hexan: Doppelklick auf den Stoff, Konzentration und Lösungsmittel eintragen, dann
    die Äquivalente. Das nötige Volumen wird berechnet, und die Lösung wird beim nächsten Mal vorgeschlagen.
+   Unter der Tabelle steht die **Konzentration** des Ansatzes: Stoffmenge des Stoffs mit 1 Äquivalent durch die Volumen aller
+   Lösungsmittel und Lösungen (reine flüssige Stoffe zählen nicht). Die Rechnung zeigt sich beim Zeigen mit der Maus.
 6. **Durchführung** folgt direkt auf die Stoffe. Zieht man eine Datei in das Textfeld, landet sie bei der Analytik.
-   **+ DC** und **+ Zeitschritt** darunter blenden die beiden Abschnitte erst bei Bedarf ein; mit Einträgen sind sie immer
-   sichtbar. Zeitschritt: aus der Liste wählen (Rühren, Refluxieren …) oder eintippen, Temperatur dazu, **Timer starten**,
+   **Textbausteine** fügt häufige Sätze an der Schreibmarke ein; der erste Platzhalter „…“ ist gleich markiert. Markierter
+   Text lässt sich als eigener Baustein speichern, Bausteine umbenennen und löschen (Datei `bausteine.json` im Journal).
+   **+ DC**, **+ Zeitschritt** und **+ Aufreinigung** darunter blenden die Abschnitte erst bei Bedarf ein; mit Einträgen sind sie
+   immer sichtbar. Zeitschritt: aus der Liste wählen (Rühren, Refluxieren …) oder eintippen, Temperatur dazu, **Timer starten**,
    später **Stopp**. Zeiten lassen sich nachträglich ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem
-   Programm weiter.
+   Programm weiter. Aufreinigung: Art wählen (Säulenchromatographie, Umkristallisation, Destillation, Extraktion, Filtration,
+   Sublimation, Sonstige), die passenden Angaben und eine Bemerkung eintragen. Beim Wechsel der Art bleibt Eingetragenes erhalten.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen oder über **Ordner hinzufügen …** wählen, mehrere auf einmal mit
    Strg oder Umschalt. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
    Laborjournal. Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
    und Text für den Experimentalteil blendet **Seitenleiste** ein. Die Struktur des Produkts steht bei NMR schon im
    SMILES-Feld, **Molekül und Signale …** vergleicht sie mit dem Spektrum. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
 8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und
-   entweder nur die Reaktion oder alles mit Einwaagen und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
+   entweder nur die Reaktion oder alles mit Einwaagen, Aufreinigung und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
    bleiben beim alten Ansatz; übernommene Zeitschritte beginnen mit **Starten**.
 9. **Literatur** steht oben: DOI, Link oder freie Angabe in die Zeile **+ Literatur** einfügen und Enter drücken. Zu einer
    DOI holt das Programm Autoren, Titel und Zeitschrift von Crossref; ein Klick öffnet die Arbeit.

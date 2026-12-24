@@ -1087,6 +1087,106 @@ class DCListe(QtWidgets.QWidget):
         t.setVisible(bool(self.eintraege))
 
 
+# ------------------------------------------------------------------ Aufreinigung
+# Feld → (Name, wenn es zur gewählten Art nicht gehört; Beispiel)
+ANGABEN = dict(kieselgel=("Kieselgel", "30 g"), loesungsmittel=("Lösungsmittel", "Cyclohexan/EtOAc 4:1"), temperatur=("Temperatur", "78 °C"),
+               druck=("Druck", "12 mbar"), anzahl=("Wie oft", "3"), volumen=("Volumen", "je 20 mL"))
+
+
+class AufreinigungListe(QtWidgets.QWidget):
+    geaendert = QtCore.Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.eintraege: list[kern.Aufreinigung] = []
+        self.karten: list[QtWidgets.QWidget] = []
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.liste = QtWidgets.QVBoxLayout()
+        self.liste.setSpacing(14)
+        lay.addLayout(self.liste)
+        lay.addLayout(ui.row(ui.button("+ weitere Aufreinigung", self.neu)))
+
+    def neu(self) -> None:
+        self.eintraege.append(kern.Aufreinigung())
+        self.geaendert.emit()
+        self.zeige()
+        self.karten[-1].findChild(Auswahl).setFocus()
+
+    def _entferne(self, a: kern.Aufreinigung) -> None:
+        if QtWidgets.QMessageBox.question(self, "Aufreinigung entfernen", f"„{a.art}“ mit ihren Angaben endgültig entfernen?"
+                                          ) == QtWidgets.QMessageBox.StandardButton.Yes:
+            self.eintraege[:] = [x for x in self.eintraege if x is not a]
+            self.geaendert.emit()
+            QtCore.QTimer.singleShot(0, self, self.zeige)
+
+    def zeige(self) -> None:
+        for karte in self.karten:
+            karte.hide()
+            karte.deleteLater()
+        self.karten = [self._karte(a) for a in self.eintraege]
+        for karte in self.karten:
+            self.liste.addWidget(karte)
+
+    def _karte(self, a: kern.Aufreinigung) -> QtWidgets.QWidget:
+        karte = QtWidgets.QWidget()
+        art = Auswahl()
+        art.addItems(kern.AUFREINIGUNGEN)
+        if a.art not in kern.AUFREINIGUNGEN:
+            art.addItem(a.art)
+        art.setCurrentText(a.art)
+        art.setAccessibleName("Art der Aufreinigung")
+        art.setFixedWidth(220)
+        oben, felder = zeile(art), {}
+        for name, (_, beispiel) in ANGABEN.items():
+            titel, eingabe = QtWidgets.QLabel(), QtWidgets.QLineEdit(getattr(a, name), placeholderText=f"z. B. {beispiel}")
+            eingabe.setMinimumWidth(110)
+            eingabe.setCursorPosition(0)
+            titel.setBuddy(eingabe)
+            eingabe.textChanged.connect(lambda text, name=name: self._eingabe(a, name, text))
+            oben.addWidget(titel)
+            oben.addWidget(eingabe, 3 if name == "loesungsmittel" else 1)
+            felder[name] = titel, eingabe
+        oben.addStretch()
+        bemerkung = QtWidgets.QLineEdit(a.bemerkung)
+        bemerkung.textChanged.connect(lambda text: self._eingabe(a, "bemerkung", text))
+        unten, rest = QtWidgets.QLabel(), QtWidgets.QLabel(objectName="muted", wordWrap=True)
+
+        def passe_an() -> None:
+            sichtbar = dict(kern.AUFREINIGUNGEN.get(a.art, ()))
+            for name, (titel, eingabe) in felder.items():
+                titel.setText(sichtbar.get(name, ""))
+                eingabe.setAccessibleName(sichtbar.get(name, ""))
+                titel.setVisible(name in sichtbar)
+                eingabe.setVisible(name in sichtbar)
+            saeule = "kieselgel" in sichtbar
+            unten.setText("Fraktionen / Bemerkung" if saeule else "Bemerkung")
+            bemerkung.setAccessibleName(unten.text())
+            bemerkung.setPlaceholderText("z. B. Produkt in Fraktion 12–20" if saeule else "")
+            weg = [f"{ANGABEN[name][0]} „{getattr(a, name)}“" for name in felder if name not in sichtbar and getattr(a, name)]
+            rest.setText(f"Bei dieser Art ausgeblendet, aber noch gespeichert: {', '.join(weg)}")
+            rest.setVisible(bool(weg))
+
+        def wechsle(neu: str) -> None:
+            a.art = neu
+            passe_an()
+            self.geaendert.emit()
+
+        art.currentTextChanged.connect(wechsle)
+        lay = QtWidgets.QVBoxLayout(karte)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(oben)
+        zwei = zeile(unten, bemerkung, ui.button("Entfernen", lambda: self._entferne(a)))
+        lay.addLayout(zwei)
+        lay.addWidget(rest)
+        passe_an()
+        return karte
+
+    def _eingabe(self, a: kern.Aufreinigung, name: str, text: str) -> None:
+        setattr(a, name, text.strip())
+        self.geaendert.emit()
+
+
 class Freitext(QtWidgets.QPlainTextEdit):
     """Ein eingefügtes Bild geht zu den Fotos, eine Datei zur Analytik, statt als Dateiadresse im Text zu landen."""
     bild = QtCore.Signal()
@@ -1102,6 +1202,72 @@ class Freitext(QtWidgets.QPlainTextEdit):
             self.bild.emit()
         else:
             super().insertFromMimeData(daten)
+
+
+class Textbausteine(QtWidgets.QPushButton):
+    """Knopf mit Menü: häufige Sätze an der Schreibmarke einfügen und eigene verwalten."""
+    meldung = QtCore.Signal(str)
+
+    def __init__(self, text: Freitext) -> None:
+        super().__init__("Textbausteine")
+        self.text = text
+        self.journal: Journal | None = None
+        menue = QtWidgets.QMenu(self)
+        menue.setToolTipsVisible(True)
+        menue.aboutToShow.connect(self._fuelle)
+        self.setMenu(menue)
+
+    def _fuelle(self) -> None:
+        m, liste = self.menu(), self.journal.bausteine
+        m.clear()
+        titel = [b.name.replace("&", "&&") for b in liste]  # „&“ wäre sonst ein Tastenkürzel
+        for name, b in zip(titel, liste):
+            m.addAction(name, lambda b=b: self.einfuegen(b.text)).setToolTip(b.text)
+        m.addSeparator()
+        m.addAction("Markierten Text als Baustein speichern …", self._neu).setEnabled(self.text.textCursor().hasSelection())
+        for wort, fn in (("Umbenennen", self._benenne_um), ("Löschen", self._loesche)):
+            unter = m.addMenu(wort)
+            unter.setEnabled(bool(liste))
+            for name, b in zip(titel, liste):
+                unter.addAction(name, lambda b=b, fn=fn: fn(b))
+
+    def einfuegen(self, baustein: str) -> None:
+        c = self.text.textCursor()
+        start = c.selectionStart()
+        if start and not str(self.text.document().characterAt(start - 1)).isspace():
+            baustein = " " + baustein
+        c.beginEditBlock()  # ein Strg+Z nimmt den ganzen Baustein zurück, nicht auch das zuvor Getippte
+        c.insertText(baustein)
+        c.endEditBlock()
+        platz = self.text.document().find("…", start)
+        self.text.setTextCursor(platz if not platz.isNull() and platz.selectionEnd() <= c.position() else c)
+        self.text.setFocus()
+
+    def _name(self, titel: str, vorher: str) -> str:
+        name, ok = QtWidgets.QInputDialog.getText(self, titel, "Name", text=vorher)
+        return name.strip() if ok else ""
+
+    def _speichere(self, liste: list[kern.Baustein]) -> None:
+        try:
+            self.journal.speichere_bausteine(liste)
+        except OSError as err:
+            self.meldung.emit(f"Der Textbaustein konnte nicht gespeichert werden: {err}")
+        else:
+            self.meldung.emit("")
+
+    def _neu(self) -> None:
+        text = self.text.textCursor().selectedText().replace("\u2029", "\n").strip()  # Qt trennt Absätze mit U+2029
+        if text and (name := self._name("Neuer Textbaustein", " ".join(text.split())[:40])):
+            self._speichere([*self.journal.bausteine, kern.Baustein(name, text)])
+
+    def _benenne_um(self, b: kern.Baustein) -> None:
+        if name := self._name("Textbaustein umbenennen", b.name):
+            self._speichere([replace(x, name=name) if x is b else x for x in self.journal.bausteine])
+
+    def _loesche(self, b: kern.Baustein) -> None:
+        if QtWidgets.QMessageBox.question(self, "Textbaustein löschen", f"Den Baustein „{b.name}“ löschen?"
+                                          ) == QtWidgets.QMessageBox.StandardButton.Yes:
+            self._speichere([x for x in self.journal.bausteine if x is not b])
 
 
 # ------------------------------------------------------------------ Analytik
@@ -1327,8 +1493,8 @@ class DuplizierDialog(QtWidgets.QDialog):
         lay.addWidget(self.baum, 1)
         lay.addWidget(QtWidgets.QLabel("Was übernehmen?"))
         for knopf, text in ((self.nur_reaktion, "Edukte, Reagenzien, Produkte, Temperatur und Zeit. Die Mengen bleiben leer."),
-                            (self.mit_allem, "Zusätzlich Mengen, Zeitschritte, Durchführung und Literatur. Ausbeute, Uhrzeiten "
-                                             "und Messdaten bleiben beim alten Ansatz.")):
+                            (self.mit_allem, "Zusätzlich Mengen, Zeitschritte, Aufreinigung, Durchführung und Literatur. "
+                                             "Ausbeute, Uhrzeiten und Messdaten bleiben beim alten Ansatz.")):
             lay.addWidget(knopf)
             lay.addWidget(QtWidgets.QLabel(text, objectName="muted", wordWrap=True, indent=26))
         lay.addWidget(knoepfe)
@@ -1446,8 +1612,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.temperatur = QtWidgets.QLineEdit(placeholderText="z. B. −78 °C → RT")
         self.zeit = QtWidgets.QLineEdit(placeholderText="z. B. 2 h")
         self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True)
+        self.konzentration = QtWidgets.QLabel()
         self.protokoll = Protokoll()
         self.dc = DCListe()
+        self.aufreinigung = AufreinigungListe()
         self.text = Freitext(placeholderText="Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …")
         self.text.setMinimumHeight(260)
         self.analytik = Analytik()
@@ -1491,20 +1659,28 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.tabelle)
         lay.addLayout(ui.row(ui.button("Bearbeiten …", self.tabelle.bearbeite, "Dichte, Gehalt oder Lösung (z. B. 2,5 M in Hexan)"),
                              ui.button("Skalieren …", self.tabelle.skaliere, "Ganzen Ansatz vergrößern oder verkleinern"),
-                             ui.button("Entfernen", self.tabelle.entferne), self.warnung, stretch_last=True))
-        lay.addWidget(abschnitt("Durchführung"))
+                             ui.button("Entfernen", self.tabelle.entferne), self.konzentration, self.warnung,
+                             stretch_last=True))
+        self.bausteine = Textbausteine(self.text)
+        ueberschrift = ui.row(abschnitt("Durchführung"), self.bausteine)
+        ueberschrift.setAlignment(self.bausteine, Qt.AlignmentFlag.AlignBottom)
+        ueberschrift.addStretch(1)
+        lay.addLayout(ueberschrift)
         lay.addWidget(self.text)
-        # DC und Zeitschritte erst auf Wunsch; mit Inhalt immer sichtbar
+        # DC, Zeitschritte und Aufreinigung erst auf Wunsch; mit Inhalt immer sichtbar
         self.plus_dc = ui.button("+ DC", self.dc.neu, "Dünnschichtchromatogramm eintragen")
         self.plus_zeit = ui.button("+ Zeitschritt", self._neuer_zeitschritt, "Schritt mit Uhrzeit, Timer und Wecker")
-        lay.addLayout(ui.row(self.plus_dc, self.plus_zeit))
+        self.plus_rein = ui.button("+ Aufreinigung", self.aufreinigung.neu, "Säule, Umkristallisation, Destillation … eintragen")
+        lay.addLayout(ui.row(self.plus_dc, self.plus_zeit, self.plus_rein))
         self.dc_teil = teil(abschnitt("Dünnschichtchromatographie", "DC"), self.dc)
         lay.addWidget(self.dc_teil)
         self.zeit_teil = teil(abschnitt("Zeitschritte"), self.protokoll)
         lay.addWidget(self.zeit_teil)
+        self.rein_teil = teil(abschnitt("Aufreinigung"), self.aufreinigung)
+        lay.addWidget(self.rein_teil)
         lay.addWidget(abschnitt("Analytik"))
         lay.addWidget(self.analytik)
-        self._ziel_dc, self._ziel_zeit = ziele["DC"], ziele["Zeitschritte"]
+        self._ziel_dc, self._ziel_zeit, self._ziel_rein = ziele["DC"], ziele["Zeitschritte"], ziele["Aufreinigung"]
         self._zeitschritt_offen = False
         lay.addStretch(1)
         spruenge.addStretch(1)
@@ -1564,8 +1740,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.einfuegen.connect(self.fuege_bild_ein)
         self.text.bild.connect(self.fuege_bild_ein)
         self.text.dateien.connect(self.haenge_an)
+        self.bausteine.meldung.connect(self.melde)
         self.analytik.bilder.itemClicked.connect(lambda item: self.oeffne_datei(item.data(Qt.ItemDataRole.UserRole)))
         self.dc.geaendert.connect(self._geaendert)
+        self.aufreinigung.geaendert.connect(self._geaendert)
         self.protokoll.uhr.timeout.connect(self._klingle)
         self.literatur.geaendert.connect(self._geaendert)
         self.literatur.hinzu.connect(self._neue_literatur)
@@ -1872,8 +2050,13 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.temperatur.setText(e.temperatur)
             self.zeit.setText(e.zeit)
             self.text.setPlainText(e.text)
+            self.text.moveCursor(QtGui.QTextCursor.MoveOperation.End)  # Textbausteine sonst ganz vorn, ohne Klick ins Feld
+            self.text.verticalScrollBar().setValue(0)
+            self.bausteine.journal = self.journal
             self.dc.eintraege = e.dc
             self.dc.zeige()
+            self.aufreinigung.eintraege = e.aufreinigungen
+            self.aufreinigung.zeige()
             self.tabelle.rows = e.rows
             self.tabelle.zeige()
             self.protokoll.schritte = e.schritte
@@ -1887,6 +2070,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         else:
             self.protokoll.schritte = []
             self.dc.eintraege = []
+            self.aufreinigung.eintraege = []
         self._laedt = False
         self._suche_namen()
 
@@ -1896,10 +2080,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.protokoll.auswahl.setFocus()
 
     def _abschnitte(self) -> None:
-        """DC und Zeitschritte nur zeigen, wenn es Einträge gibt oder gerade einer angelegt wird."""
+        """DC, Zeitschritte und Aufreinigung nur zeigen, wenn es Einträge gibt oder gerade einer angelegt wird."""
         for teil, plus, ziel, an in ((self.dc_teil, self.plus_dc, self._ziel_dc, bool(self.e and self.e.dc)),
                                      (self.zeit_teil, self.plus_zeit, self._ziel_zeit,
-                                      bool(self.e and (self.e.schritte or self._zeitschritt_offen)))):
+                                      bool(self.e and (self.e.schritte or self._zeitschritt_offen))),
+                                     (self.rein_teil, self.plus_rein, self._ziel_rein, bool(self.e and self.e.aufreinigungen))):
             teil.setVisible(an)
             ziel.setVisible(an)
             plus.setVisible(not an)
@@ -1934,6 +2119,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zeige_schema(self) -> None:
         self.schema.zeige(self.e)
+        c = kern.konzentration(self.e.rows)
+        self.konzentration.setText(f"Konzentration: {c[0]}" if c else "")
+        self.konzentration.setToolTip(f"{c[1]}\nGezählt werden Lösungsmittel und Lösungen, nicht reine flüssige Stoffe." if c else "")
+        self.konzentration.setVisible(bool(c))
         self.warnung.setText(" ".join(kern.rechne(self.e.rows).warnings) if any(r.value for r in self.e.rows) else "")
 
     def _neuer_stoff(self, rolle: str) -> None:
@@ -1991,9 +2180,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         e = self.e
         e.name, e.status, e.text = self.titel.text().strip(), self.status.currentText(), self.text.toPlainText()
         e.temperatur, e.zeit = self.temperatur.text().strip(), self.zeit.text().strip()
-        if self.sender() not in (self.text, self.dc):
+        if self.sender() not in (self.text, self.dc, self.aufreinigung):
             self._zeige_schema()
-        if self.sender() in (self.dc, self.protokoll):
+        if self.sender() in (self.dc, self.protokoll, self.aufreinigung):
             self._abschnitte()
         if item := self._eintrag(e):
             self._beschrifte(item, e)

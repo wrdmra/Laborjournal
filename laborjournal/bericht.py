@@ -166,8 +166,8 @@ def ansatzzettel(e: kern.Experiment, nummern: dict | None = None) -> list[tuple]
                "" if o.eq is None else kern.eq_text(r, o.eq), "", "□"]
               for r, o in zip(e.rows, kern.rechne(e.rows).rows) if r.role != kern.PRODUKT]
     b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {datum(e.angelegt)}"), ("schema", _schema(e, nummern)),
-                      ("text", t("Temperatur: {temperatur}      Zeit: {zeit}", temperatur=kern.dezimal(e.temperatur) or "_" * 12,
-                                 zeit=kern.dezimal(e.zeit) or "_" * 12))]
+                      ("text", t("Temperatur: {temperatur}      Zeit: {zeit}", temperatur=kern.dezimal(e.bedingungen()[0]) or "_" * 12,
+                                 zeit=kern.dezimal(e.bedingungen()[1]) or "_" * 12))]
     if zeilen:
         b.append(("tabelle", [[t("Stoff"), "M / (g/mol)", t("Masse"), t("Volumen"), "n", t("Äq."), t("tatsächlich"), "OK"], *zeilen],
                   (24, 11, 11, 11, 12, 11, 15, 5), 7))

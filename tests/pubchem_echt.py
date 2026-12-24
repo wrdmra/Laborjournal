@@ -30,4 +30,11 @@ for name, (smiles, soll) in STOFFE.items():
     print("ok  " if ok else "FEHLT" if ist is None else "FALSCH", name, neu)
     if not ok:
         print("   ", [e.text for e in d["density"]])
+# Namen zu gezeichneten Strukturen; das Dithiol stammt aus einer Rückmeldung, dort fehlte der Name
+for smiles in ("CC(NC)c1ccccc1", "CC(S)CC(S)c1ccccc1"):
+    s = kern.Stoff(smiles=smiles)
+    try:
+        print("Name", smiles, kern.lies_name(fenster.fetch_text(kern.namensfrage(s)), s))
+    except (LookupError, ConnectionError) as err:
+        print("Name", smiles, type(err).__name__, err)
 sys.exit(falsch > 0)

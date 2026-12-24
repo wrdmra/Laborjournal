@@ -166,9 +166,8 @@ def pruefung(k: Kriterien) -> Callable[[Experiment], bool]:
         # gerundet wie angezeigt: was als „70 %“ dasteht, gehört zu „ab 70“
         tests.append(lambda e: e.nmr_umsatz is not None and _im_bereich(round(e.nmr_umsatz.umsatz), k.umsatz_von, k.umsatz_bis))
     if k.temp_von is not None or k.temp_bis is not None:
-        # shortcut: nur das Feld „Temperatur“, nicht die Zeitschritte
         tests.append(lambda e: any((k.temp_von is None or hi >= k.temp_von) and (k.temp_bis is None or lo <= k.temp_bis)
-                                   for lo, hi in temperaturen(e.temperatur)))
+                                   for lo, hi in temperaturen(e.bedingungen()[0])))
     if k.element:
         tests.append(lambda e: any(k.element in _elemente(s.formula, s.smiles)
                                    for s in e.rows if k.element_rolle in ("", s.role)))

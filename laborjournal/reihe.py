@@ -73,7 +73,8 @@ def variante(e: Experiment, werte: dict[Spalte, object]) -> Experiment:
         else:
             felder[art] = wert
             namen.append(wert)
-    schritte = [replace(s, temperatur=felder[TEMPERATUR]) if TEMPERATUR in felder and s.temperatur == e.temperatur != "" else s
+    bisher = kern.grad(e.bedingungen()[0])
+    schritte = [replace(s, temperatur=felder[TEMPERATUR]) if TEMPERATUR in felder and kern.grad(s.temperatur) == bisher != "" else s
                 for s in e.schritte]
     name = kern.anzeigename(e, t("Ansatz"))
     # der Unterschied zuerst: hinten schnitte ihn die schmale Liste ab
@@ -276,8 +277,8 @@ def tabelle(experimente: list[Experiment], nummern: dict | None = None) -> tuple
         # überall gleich viel: dann genügt der Name
         dazu(t(rolle), [" + ".join(name if len(mengen) == 1 or m in ("", t("ja")) else f"{name} ({m})" for (_, m), name in x.items())
                         for x in rest])
-    dazu(t("Temperatur"), [kern.dezimal(e.temperatur) for e in experimente])
-    dazu(t("Zeit"), [kern.dezimal(e.zeit) for e in experimente])
+    dazu(t("Temperatur"), [kern.dezimal(e.bedingungen()[0]) for e in experimente])
+    dazu(t("Zeit"), [kern.dezimal(e.bedingungen()[1]) for e in experimente])
     dazu(t("Status"), [t(e.status) for e in experimente])
     # shortcut: bei mehreren Produkten stehen die Ausbeuten nebeneinander in einer Zelle, eigene Spalten erst bei Bedarf
     dazu(t("Ausbeute"), [suche.ausbeutewerte(e) for e in experimente], True)

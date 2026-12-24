@@ -660,6 +660,11 @@ class Zellen(QtWidgets.QStyledItemDelegate):
         model.setData(index, text.strip())
 
 
+SUCHT_NAMEN = sprache.merke("Name wird bei PubChem gesucht …")
+KEIN_PUBCHEM = sprache.merke("PubChem antwortet gerade nicht, neuer Versuch folgt (oder Name eintragen: Doppelklick)")
+UNBEKANNT = sprache.merke("PubChem kennt für diese Struktur keinen Namen, bitte selbst eintragen: Doppelklick")
+
+
 class Reaktionstabelle(QtWidgets.QTreeWidget):
     geaendert = QtCore.Signal()
     neu = QtCore.Signal(str)  # Rolle
@@ -669,6 +674,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
     def __init__(self) -> None:
         super().__init__()
         self.rows: list[Stoff] = []
+        self.namensstand: dict[tuple[str, str], str] = {}  # (SMILES, Formel) → wie weit die Namenssuche ist
         self.setHeaderLabels([t(x) for x in SPALTEN])
         self.setItemDelegate(Zellen(self))
         self.setRootIsDecorated(False)
@@ -880,7 +886,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             zusatz = [sprache.i18n.tr(o.error) + (t(" – Doppelklick auf den Namen zum Eintragen") if "fehlt" in o.error else "")]
         else:
             zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
-                      "" if s.name.strip() else t("Name eintragen: Doppelklick"),
+                      "" if s.name.strip() else t(self.namensstand.get((s.smiles, s.formula), "Name eintragen: Doppelklick")),
                       "" if s.density is None else komma(f"ρ {s.density:g} g/mL")
                       + (t(" (Temperatur unbekannt)") if "Temperatur nicht genannt" in s.density_source else ""),  # de
                       "" if s.purity is None else t("Gehalt {x} %", x=komma(f"{s.purity:g}")),
@@ -981,7 +987,7 @@ class Uebersicht(QtWidgets.QListWidget):
         leer = QtGui.QPixmap(self.BILD)
         leer.fill(Qt.GlobalColor.transparent)
         for e, text, nr in eintraege:
-            stand = repr((e.rows, e.temperatur, e.zeit, nr))  # ändert sich die Reaktion, wird neu gezeichnet
+            stand = repr((e.rows, e.bedingungen(), nr))  # ändert sich die Reaktion, wird neu gezeichnet
             alt = self._bilder.get(e.id)
             item = QtWidgets.QListWidgetItem(alt[1] if alt and alt[0] == stand else QtGui.QIcon(leer), text, self)
             item.setData(Qt.ItemDataRole.UserRole, e.id)
@@ -1826,6 +1832,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.tabelle = Reaktionstabelle()
         self.temperatur = QtWidgets.QLineEdit(placeholderText=t("z. B. −78 °C → RT"))
         self.zeit = QtWidgets.QLineEdit(placeholderText=t("z. B. 2 h"))
+        for feld in (self.temperatur, self.zeit):
+            feld.setToolTip(t("Bleibt das Feld leer, gilt, was sich aus den Zeitschritten ergibt (grau)."))
         self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.konzentration = QtWidgets.QLabel()
         self.protokoll = Protokoll()
@@ -2348,7 +2356,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def neue_reihe(self, e: Experiment) -> None:
         def waehle(rolle: str) -> Stoff | None:
             d = NeuDialog(dialog, rolle, self.journal.loesungsmittel() if rolle == kern.LOESUNGSMITTEL else self.journal.molekuele)
-            d.setWindowTitle(t(f"{rolle} wählen"))  # je Rolle ein Eintrag im Wörterbuch
+            titel = f"{rolle} wählen"  # de: je Rolle ein Eintrag im Wörterbuch
+            d.setWindowTitle(t(titel))
             if not d.exec():
                 return None
             self._merke_stoff(d.stoff)
@@ -2730,6 +2739,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self._zeige_info()
             self.temperatur.setText(e.temperatur)
             self.zeit.setText(e.zeit)
+            self._zeige_bedingungen()
             self.text.setPlainText(e.text)
             self.text.moveCursor(QtGui.QTextCursor.MoveOperation.End)  # Textbausteine sonst ganz vorn, ohne Klick ins Feld
             self.text.verticalScrollBar().setValue(0)
@@ -2769,6 +2779,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
             teil.setVisible(an)
             ziel.setVisible(an)
             plus.setVisible(not an)
+
+    def _zeige_bedingungen(self) -> None:
+        """Leere Felder zeigen grau, was sich aus den Zeitschritten ergibt."""
+        temperatur, zeit = kern.aus_schritten(self.e.schritte)
+        self.temperatur.setPlaceholderText(kern.dezimal(temperatur) or t("z. B. −78 °C → RT"))
+        self.zeit.setPlaceholderText(kern.dezimal(zeit) or t("z. B. 2 h"))
 
     def _zeige_info(self) -> None:
         self.info.setText(" · ".join([" / ".join(p.name for p in self.journal.pfad(self.e.projekt)) or t("Ohne Projekt"),
@@ -2830,21 +2846,29 @@ class Hauptfenster(QtWidgets.QMainWindow):
             url = kern.namensfrage(s)
             if url and url not in self._gefragt:
                 self._gefragt.add(url)
+                self._zeige_namensstand(s, SUCHT_NAMEN)
                 ui.background(self, lambda url=url: self.fetch(url), lambda r, s=replace(s), url=url: self._name_da(s, url, r))
 
+    def _zeige_namensstand(self, s: Stoff, stand: str) -> None:
+        self.tabelle.namensstand[s.smiles, s.formula] = stand
+        if self.tabelle.state() == self.tabelle.State.NoState:
+            self.tabelle.zeige(self.tabelle.gewaehlt())
+
     def _name_da(self, gesucht: Stoff, url: str, antwort) -> None:
-        if isinstance(antwort, Exception):
-            if not isinstance(antwort, LookupError):  # kein Netz: beim nächsten Öffnen noch einmal
-                self._gefragt.discard(url)
-            return
         if self.tabelle.state() != self.tabelle.State.NoState:  # gerade wird getippt oder gezogen
             QtCore.QTimer.singleShot(500, self, lambda: self._name_da(gesucht, url, antwort))
             return
+        if isinstance(antwort, Exception) and not isinstance(antwort, LookupError):  # kein Netz oder überlastet
+            self._gefragt.discard(url)
+            self._zeige_namensstand(gesucht, KEIN_PUBCHEM)
+            QtCore.QTimer.singleShot(60_000, self, self._suche_namen)
+            return
         try:
-            fund = kern.lies_name(antwort, gesucht)
+            fund = None if isinstance(antwort, Exception) else kern.lies_name(antwort, gesucht)
         except (ValueError, KeyError):
             fund = None
         if fund is None:
+            self._zeige_namensstand(gesucht, UNBEKANNT)
             return
         self._gefragt.discard(url)
         passt = lambda x: not x.name.strip() and (x.smiles, x.formula) == (gesucht.smiles, gesucht.formula)  # noqa: E731
@@ -2916,6 +2940,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         e = self.e
         e.name, e.status, e.text = self.titel.text().strip(), self.status.currentData(), self.text.toPlainText()
         e.temperatur, e.zeit = self.temperatur.text().strip(), self.zeit.text().strip()
+        self._zeige_bedingungen()
         if self.sender() not in (self.text, self.dc, self.aufreinigung):
             self._zeige_schema()
         if self.sender() in (self.dc, self.protokoll, self.aufreinigung):

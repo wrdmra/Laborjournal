@@ -199,3 +199,21 @@ def test_name_zur_struktur():
     assert kern.lies_name(antwort(Title="SCHEMBL12345", **struktur), amin) == ("1-phenylethanamine", 1)
     assert kern.lies_name(antwort(Title="Potassium hydroxide", SMILES="[OH-].[K+]"), koh) == ("Potassium hydroxide", 1)
     assert kern.lies_name(antwort(Title="Ethanol", SMILES="CCO"), koh) is None  # anderer Stoff mit diesem Kürzel
+
+
+def test_bedingungen_aus_den_zeitschritten(tmp_path):
+    zeit = lambda s: f"2026-12-24T22:{s // 60:02d}:{s % 60:02d}+01:00"  # noqa: E731
+    e = kern.Experiment("LJ-001", schritte=[kern.Schritt("Rühren", "-78", zeit(0), zeit(49)),
+                                            kern.Schritt("Auftauen lassen", "0", zeit(50), zeit(60)),
+                                            kern.Schritt("Trocknen im Vakuum", "40 °C", zeit(60), zeit(600))])
+    assert e.bedingungen() == ("−78 °C → 0 °C", "59 s") and (e.temperatur, e.zeit) == ("", "")
+    e.schritte[1].ende = zeit(50 + 1800)
+    assert e.bedingungen()[1] == "31 min"
+    e.schritte[1].ende = ""  # läuft noch
+    assert e.bedingungen() == ("−78 °C → 0 °C", "")
+    e.temperatur = "RT"
+    assert e.bedingungen()[0] == "RT"  # eigene Eingabe geht vor
+    assert kern.aus_schritten([kern.Schritt("a", "−78 °C → RT"), kern.Schritt("b", "RT")]) == ("−78 °C → RT", "")
+    j = kern.Journal(tmp_path)
+    ohne_schritte = j.dupliziere(kern.Experiment("x", schritte=[kern.Schritt("Rühren", "60", zeit(0), zeit(120))]), "", False)
+    assert (ohne_schritte.temperatur, ohne_schritte.zeit) == ("60 °C", "2 min")

@@ -12,7 +12,7 @@ from pathlib import Path
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
-from . import auswertung, dcplatte, kern, umsatz
+from . import auswertung, dcplatte, kern, reihe, saeule, umsatz
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
 EMU_JE_PIXEL = 9525
@@ -94,6 +94,11 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
     if e.aufreinigungen:
         b += [("kopf", "Aufreinigung"),
               ("tabelle", [["Art", "Angaben", "Bemerkung"], *([a.art, a.angaben(), a.bemerkung] for a in e.aufreinigungen)], (24, 44, 32))]
+        for a in e.aufreinigungen:
+            if a.art == kern.SAEULE and a.fraktionen:
+                b.append(("tabelle", [["Fraktionen", "Inhalt", "Masse"], *a.fraktionen], (20, 60, 20)))
+                if summe := saeule.bilanz(a):
+                    b.append(("text", summe))
     if e.text.strip():
         b += [("kopf", "Durchführung"), ("text", e.text.strip())]
     if dateien or e.nmr_umsatz:
@@ -131,6 +136,13 @@ def ansatzzettel(e: kern.Experiment) -> list[tuple]:
     if e.text.strip():
         b += [("kopf", "Durchführung"), ("text", e.text.strip())]
     return b + [("kopf", "Notizen"), ("linien",)]
+
+
+def ergebnistabelle(titel: str, experimente: list[kern.Experiment]) -> list[tuple]:
+    """Versuchsreihe für Word: Schema des ersten Ansatzes und die Tabelle der Bedingungen und Ergebnisse."""
+    kopf, zeilen = reihe.tabelle(experimente)
+    return [("titel", titel), ("schema", _schema(experimente[0])), ("tabelle", [kopf, *zeilen], (100 // len(kopf),) * len(kopf)),
+            ("text", f"Schema: {experimente[0].id}. Aufgeführt sind nur Bedingungen, die sich unterscheiden.")]
 
 
 # ------------------------------------------------------------------ Projekt und Experimentalteil

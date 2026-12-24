@@ -300,10 +300,13 @@ AUFREINIGUNGEN = {
 }
 
 
+SAEULE = next(iter(AUFREINIGUNGEN))
+
+
 @dataclass
 class Aufreinigung:
     """Angaben als freier Text; die zu einer anderen Art gehörenden bleiben beim Wechsel erhalten."""
-    art: str = next(iter(AUFREINIGUNGEN))
+    art: str = SAEULE
     kieselgel: str = ""
     loesungsmittel: str = ""  # auch Laufmittel
     temperatur: str = ""  # auch Siedepunkt
@@ -311,9 +314,20 @@ class Aufreinigung:
     anzahl: str = ""
     volumen: str = ""
     bemerkung: str = ""
+    # nur Säule (saeule.py)
+    rohmasse: str = ""
+    durchmesser: str = ""
+    fraktion: str = ""  # Volumen je Fraktion
+    fraktionen: list[list[str]] = field(default_factory=list)  # [Nummern, Inhalt, Masse]
+
+    def saeule(self) -> str:
+        """Was im Fenster „Säule“ steht, ohne die einzelnen Fraktionen."""
+        return "; ".join(f"{titel} {wert}" for titel, wert in (("Rohprodukt", self.rohmasse), ("Säule Ø", self.durchmesser),
+                                                               ("Fraktionen zu", self.fraktion)) if wert)
 
     def angaben(self) -> str:
-        return "; ".join(f"{titel}: {wert}" for feld, titel in AUFREINIGUNGEN.get(self.art, ()) if (wert := getattr(self, feld)))
+        teile = [f"{titel}: {wert}" for feld, titel in AUFREINIGUNGEN.get(self.art, ()) if (wert := getattr(self, feld))]
+        return "; ".join(filter(None, [*teile, self.saeule() if self.art == SAEULE else ""]))
 
 
 @dataclass
@@ -585,7 +599,7 @@ class Journal:
             if r.role == EDUKT and not r.ref and r.value is None:
                 r.given, r.value = "eq", 1.0
         weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur, soll=s.soll) for s in e.schritte],
-                        aufreinigungen=[replace(x) for x in e.aufreinigungen],
+                        aufreinigungen=[replace(x, rohmasse="", fraktionen=[]) for x in e.aufreinigungen],
                         literatur=[replace(x) for x in e.literatur]) if alles else {}
         return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, sicherheit=e.sicherheit, **weiteres)
 

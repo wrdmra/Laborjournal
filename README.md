@@ -104,6 +104,20 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Ausbeute und **Gesamtausbeute** (Produkt der Stufenausbeuten; fehlt eine, wird sie genannt). Bei mehreren Ansätzen
     einer Stufe zählt zunächst der mit der besten Ausbeute, der nicht fehlgeschlagen ist; die Wahl lässt sich ändern und
     wird nicht gespeichert. Bei verzweigten Wegen zählt die längste lineare Folge. Ein Klick öffnet die Reaktion.
+26. **Säule …** (bei einer Aufreinigung „Säulenchromatographie“): Masse des Rohprodukts eintragen und den Produktfleck der
+    letzten DC wählen; vorgeschlagen werden Kieselgel, Säulendurchmesser, Fraktionsgröße und Laufmittelmenge. Das sind
+    Startwerte nach Still (J. Org. Chem. 1978, 43, 2923) für Flash-Säulen mit 15 cm Kieselgel, keine Garantie. Darunter
+    stehen die Fraktionen mit Inhalt und Masse; sie kommen in den Bericht, mit der Summe gegen das Rohprodukt.
+27. **Versuchsreihe anlegen …** (Rechtsklick auf eine Reaktion oder **Menü**): legt bis zu 24 Ansätze nach dieser Vorlage in ein
+    neues Unterprojekt. Unter **+ Was soll sich ändern?** wählen, was variiert (Stoff austauschen, Menge, Temperatur, Zeit);
+    Graues kommt aus der Vorlage. Beim Austauschen bleiben die Äquivalente gleich, beim Lösungsmittel das Volumen, beim
+    Stoff mit 1 Äquivalent die Stoffmenge. Der Text der Durchführung wird unverändert übernommen.
+    **Ergebnistabelle** (Rechtsklick auf ein Projekt oder auf markierte Reaktionen in der Übersicht) zeigt die
+    unterschiedlichen Bedingungen mit Ausbeute und NMR-Umsatz, auch **Als Word**.
+28. **Handyfotos …** (bei der Analytik): beim ersten Mal den Ordner wählen, in den das Handy seine Fotos lädt (z. B. OneDrive →
+    Bilder → Eigene Aufnahmen). Der Knopf nennt, wie viele Fotos der letzten 24 Stunden noch nicht im Journal sind; Fotos
+    anklicken und übernehmen kopiert sie in die offene Reaktion. Am iPhone unter Einstellungen → Kamera → Formate „Maximale
+    Kompatibilität“ wählen, HEIC-Bilder lassen sich nicht anzeigen.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -126,6 +140,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

@@ -27,6 +27,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: pytest -q
+      - name: Probe mit echtem PubChem
+        continue-on-error: true  # PubChem ist oft überlastet und darf nichts aufhalten
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: .
+        run: python tests/pubchem_echt.py
       - name: Programm bauen
         run: >
           pyinstaller --noconfirm --windowed --name laborjournal --paths . --paths vendor/peakwerk --copy-metadata gemmi

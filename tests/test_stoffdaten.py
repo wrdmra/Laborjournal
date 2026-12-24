@@ -183,3 +183,32 @@ def test_neue_struktur_verwirft_alte_literaturwerte(app):
     d.smiles.setText("CCO")
     d._struktur()
     assert (d.dichte.text(), d.siedepunkt.text(), d.stoff.cid) == ("", "", None) and "alten Struktur" in d.fehler.text()
+
+
+def test_cactus_springt_ein():
+    def fetch(url, pubchem=LookupError(), cactus="104-92-7\n"):
+        antwort = (cactus if url.endswith("/cas") else "1-Bromo-4-methoxybenzene\n") if "cactus" in url else pubchem
+        if isinstance(antwort, Exception):
+            raise antwort
+        return antwort
+
+    s = Stoff(smiles="COc1ccc(Br)cc1")
+    url = kern.namensfrage(s)
+    ueberlastet = ConnectionError("HTTP 503")
+    assert kern.hole_name(s, url, fetch) == kern.hole_name(s, url, lambda u: fetch(u, ueberlastet)) == ("1-Bromo-4-methoxybenzene", None)
+    d = stoffdaten.hole(s, fetch)
+    assert stoffdaten.automatisch(s, d) == {"cas": "104-92-7"} and d["cid"] is None
+    mehrere = stoffdaten.hole(s, lambda u: fetch(u, cactus="50643-04-4\n108-88-3"))
+    assert len(mehrere["cas"]) == 2 and not stoffdaten.automatisch(s, mehrere)  # mehrdeutig: nur zur Auswahl
+
+    def unbekannt(u):
+        raise ConnectionError("HTTP 500") if "cactus" in u else LookupError()
+    with pytest.raises(LookupError):
+        kern.hole_name(s, url, unbekannt)
+    with pytest.raises(stoffdaten.Unbekannt):
+        stoffdaten.hole(s, unbekannt)
+
+    def offline_(u):
+        raise ConnectionError("HTTP 503")
+    with pytest.raises(ConnectionError):  # später noch einmal, nicht „unbekannt“
+        kern.hole_name(s, url, offline_)

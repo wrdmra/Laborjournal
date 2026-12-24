@@ -23,8 +23,9 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Schon verwendete Stoffe stehen darunter zur Auswahl, auch Lösungen mit ihrer Konzentration.
    Bei **+ Lösungsmittel** steht dort stattdessen eine Vorauswahl der üblichen Lösungsmittel mit Dichte, die schon benutzten oben.
    Fehlt der Name, etwa nach dem Zeichnen, wird er von selbst bei PubChem geholt (gesendet wird nur der InChIKey, bei
-   anorganischen Stoffen die Formel). Wie weit die Suche ist, steht beim Stoff: Ist PubChem überlastet,
-   versucht es das Programm jede Minute wieder; kennt PubChem den Stoff nicht, bleibt die Summenformel stehen, bis du einen Namen einträgst.
+   anorganischen Stoffen die Formel). Antwortet PubChem nicht oder kennt es den Stoff nicht, fragt das Programm **CACTUS**, das
+   Verzeichnis des US-Krebsinstituts; von dort kommt auch die CAS-Nummer, wenn sie bei PubChem fehlt. Wie weit die Suche ist, steht beim Stoff: Sind beide nicht erreichbar,
+   versucht es das Programm jede Minute wieder; kennen beide den Stoff nicht, bleibt die Summenformel stehen, bis du einen Namen einträgst.
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
 4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
    fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält

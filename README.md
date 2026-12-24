@@ -104,6 +104,12 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Ausbeute und **Gesamtausbeute** (Produkt der Stufenausbeuten; fehlt eine, wird sie genannt). Bei mehreren Ansätzen
     einer Stufe zählt zunächst der mit der besten Ausbeute, der nicht fehlgeschlagen ist; die Wahl lässt sich ändern und
     wird nicht gespeichert. Bei verzweigten Wegen zählt die längste lineare Folge. Ein Klick öffnet die Reaktion.
+26. **Ansatz planen …** (Rechtsklick auf eine Reaktion): Benötigte Menge Produkt (z. B. „500 mg“ oder „2 mmol“) und erwartete
+    Ausbeute eingeben, die neuen Einwaagen erscheinen sofort (Lösungsmittel mit, Äquivalente, Mol-%, Lösungen und Gehalt
+    stimmen). Der Vorschlag für die Ausbeute kommt aus dieser Reaktion oder der besten ähnlichen und wird benannt; gibt es
+    keine, bleibt das Feld leer. Gibt es Vorstufen (Syntheseweg), stehen die Stufen untereinander, jede mit eigener Ausbeute;
+    mit dem Haken lässt sich eine Stufe auslassen, wenn das Zwischenprodukt schon da ist. Es werden höchstens 10 Stufen geplant.
+    **Anlegen** erzeugt je Stufe eine neue geplante Reaktion im Projekt der Vorlage; die Vorlagen bleiben unverändert.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.

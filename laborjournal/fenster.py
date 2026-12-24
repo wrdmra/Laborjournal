@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, kern, massen, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1365,6 +1365,7 @@ class Textbausteine(QtWidgets.QPushButton):
 class Analytik(QtWidgets.QWidget):
     abgelegt = QtCore.Signal(list)
     einfuegen = QtCore.Signal()
+    massen = QtCore.Signal()
     KLEIN = QtCore.QSize(170, 128)
 
     def __init__(self) -> None:
@@ -1386,7 +1387,8 @@ class Analytik(QtWidgets.QWidget):
         self.bilder.setAcceptDrops(False)
         knoepfe = zeile(ui.button("Datei hinzufügen …", self._dateien),
                         ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"),
-                        ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"))
+                        ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"),
+                        ui.button("Erwartete Massen …", self.massen.emit, "Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse"))
         knoepfe.addWidget(ui.muted("oder Dateien hierher ziehen (sie werden ins Journal kopiert)"), 1)
         lay.addLayout(knoepfe)
         lay.addWidget(self.tabelle)
@@ -1890,6 +1892,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.tabelle.itemChanged.connect(self._bezeichnung)
         self.analytik.abgelegt.connect(self.haenge_an)
         self.analytik.einfuegen.connect(self.fuege_bild_ein)
+        self.analytik.massen.connect(self.zeige_massen)
         self.text.bild.connect(self.fuege_bild_ein)
         self.text.dateien.connect(self.haenge_an)
         self.bausteine.meldung.connect(self.melde)
@@ -2701,6 +2704,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 item.setToolTip(f"{titel} – Klick zeigt das Foto groß")
         self.analytik.passe_an()
         self.auswerten.zeige(self.e, dateien)
+
+    def zeige_massen(self) -> None:
+        d = massen.Dialog(self, self.e.rows)
+        d.exec()
+        d.deleteLater()
 
     def fuege_bild_ein(self) -> None:
         bild = QtWidgets.QApplication.clipboard().image()

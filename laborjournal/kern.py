@@ -121,10 +121,9 @@ def jetzt() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-SCHRITTE = ("Rühren", "Refluxieren", "Erhitzen", "Abkühlen lassen", "Kühlen im Eisbad", "Auftauen lassen", "Zutropfen", "Zugeben",
-            "Entgasen", "DC-Kontrolle", "Quenchen", "Extrahieren", "Waschen", "Trocknen über MgSO₄", "Abfiltrieren",
-            "Einengen am Rotationsverdampfer", "Kristallisieren lassen", "Umkristallisieren", "Säulenchromatographie",
-            "Destillieren", "Trocknen im Vakuum")
+# nur Schritte, deren Dauer zählt
+SCHRITTE = ("Rühren", "Refluxieren", "Erhitzen", "Abkühlen lassen", "Kühlen im Eisbad", "Auftauen lassen", "Zutropfen",
+            "Entgasen", "Kristallisieren lassen", "Destillieren", "Trocknen im Vakuum")
 
 
 @dataclass

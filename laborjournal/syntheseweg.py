@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from . import kern, sprache
 from .kern import Experiment
+from .sprache import t
 from .suche import _inchikey, _mol
 
 
@@ -84,12 +85,13 @@ def gesamt(wahl: list[tuple[str, Experiment]]) -> str:
     for i, (k, e) in enumerate(wahl, 1):
         y = ausbeute(e, k)
         if e.status == kern.STATUS[3]:
-            fehlt.append(f"Stufe {i} ({e.id}) ist als fehlgeschlagen markiert")
+            fehlt.append(t("Stufe {i} ({id}) ist als fehlgeschlagen markiert", i=i, id=e.id))
         elif y is None:
-            fehlt.append(f"bei Stufe {i} ({e.id}) fehlt die Ausbeute")
+            fehlt.append(t("bei Stufe {i} ({id}) fehlt die Ausbeute", i=i, id=e.id))
         else:
             wert *= y / 100
     if fehlt:
-        return f"Keine Gesamtausbeute: {'; '.join(fehlt)}."
-    prozent = f"{wert * 100:.{1 if wert < 0.1 else 0}f}".replace(".", ",")
-    return f"Gesamtausbeute über {len(wahl)} {'Stufe' if len(wahl) == 1 else 'Stufen'}: {prozent} %"
+        return t("Keine Gesamtausbeute: {gruende}.", gruende="; ".join(fehlt))
+    prozent = kern.prozent(wert * 100, 1 if wert < 0.1 else 0)
+    return t("Gesamtausbeute über {n} Stufe: {prozent}" if len(wahl) == 1 else "Gesamtausbeute über {n} Stufen: {prozent}",
+             n=len(wahl), prozent=prozent)

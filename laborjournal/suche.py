@@ -9,6 +9,7 @@ from rdkit import Chem
 
 from . import kern, sprache
 from .kern import Experiment, Stoff
+from .sprache import t
 
 
 # Zwischenspeicher nach dem SMILES selbst: eine geänderte Reaktion kann nie veraltete Moleküle zeigen
@@ -36,23 +37,24 @@ def finde(muster: str, e: Experiment) -> tuple[bool, str] | None:
     if q is None:
         return None
     # shortcut: Stoffe ohne Struktur (nur Summenformel) werden nicht gefunden; bei Bedarf Formel zu SMILES nachschlagen
-    treffer = [(_kanon(s.smiles, False) == _kanon(muster, False), f"{s.role} {sprache.label(s)}")
+    treffer = [(_kanon(s.smiles, False) == _kanon(muster, False), f"{t(s.role)} {sprache.label(s)}")
                for s in e.rows if (m := _mol(s.smiles)) is not None and m.HasSubstructMatch(q)]
     if not treffer:
         return None
     genau = any(x for x, _ in treffer)
-    return genau, ("Genau dieses Molekül: " if genau else "Enthält die Struktur: ") + ", ".join(t for x, t in treffer if x == genau)
+    liste = ", ".join(text for x, text in treffer if x == genau)
+    return genau, t("Genau dieses Molekül: {liste}" if genau else "Enthält die Struktur: {liste}", liste=liste)
 
 
-def _prozent(wert: float) -> str:
-    return f"{wert:.0f} %"
+def ausbeutewerte(e: Experiment) -> str:
+    """„85 %“, bei mehreren Produkten mit Namen; ohne isolierte Masse leer."""
+    paare = [(s, o.yield_pct) for s, o in zip(e.rows, kern.rechne(e.rows).rows) if s.role == kern.PRODUKT]
+    return ", ".join((f"{sprache.label(s)} " if len(paare) > 1 else "") + kern.prozent(y) for s, y in paare if y is not None)
 
 
 def ausbeuten(e: Experiment) -> str:
-    """„Ausbeute 85 %“, bei mehreren Produkten mit Namen; ohne isolierte Masse leer."""
-    paare = [(s, o.yield_pct) for s, o in zip(e.rows, kern.rechne(e.rows).rows) if s.role == kern.PRODUKT]
-    teile = [(f"{sprache.label(s)} " if len(paare) > 1 else "") + _prozent(y) for s, y in paare if y is not None]
-    return "Ausbeute " + ", ".join(teile) if teile else ""
+    """„Ausbeute 85 %“; ohne isolierte Masse leer."""
+    return t("Ausbeute {werte}", werte=werte) if (werte := ausbeutewerte(e)) else ""
 
 
 def aehnliche(e: Experiment, alle) -> list[Experiment]:
@@ -73,8 +75,8 @@ def _menge(s: Stoff, o: ansatz.Out) -> str:
     if s.role == kern.LOESUNGSMITTEL:
         teile = [ansatz.volume_text(o.volume, sprache.deutsch())] if o.volume is not None else []
     else:
-        teile = [ansatz.eq_text(s, o.eq, sprache.deutsch())] if o.eq is not None else []
-    return ", ".join(filter(None, [*teile, kern.loesung(s)])) or "ja"
+        teile = [kern.eq_text(s, o.eq)] if o.eq is not None else []
+    return ", ".join(filter(None, [*teile, kern.loesung(s)])) or t("ja")
 
 
 def vergleich(experimente: list[Experiment]) -> list[tuple[str, list[str], bool]]:
@@ -90,10 +92,12 @@ def vergleich(experimente: list[Experiment]) -> list[tuple[str, list[str], bool]
         return [(name, [" + ".join(wert(s, o) for s, o in paare if s.role == rolle and _schluessel(s) == k) or "–"
                         for paare in rechnungen]) for k, name in namen.items()]
 
-    zeilen = [(f"{rolle}: {name}", werte) for rolle in (kern.EDUKT, kern.REAGENZ, kern.KATALYSATOR, kern.LOESUNGSMITTEL)
+    zeilen = [(f"{t(rolle)}: {name}", werte) for rolle in (kern.EDUKT, kern.REAGENZ, kern.KATALYSATOR, kern.LOESUNGSMITTEL)
               for name, werte in stoffe(rolle, _menge)]
-    zeilen += [(titel, [getattr(e, feld) or "–" for e in experimente])
-               for titel, feld in (("Temperatur", "temperatur"), ("Zeit", "zeit"), ("Status", "status"))]
-    produkte = stoffe(kern.PRODUKT, lambda s, o: "keine Angabe" if o.yield_pct is None else _prozent(o.yield_pct))
-    zeilen += [(f"Ausbeute: {name}", werte) for name, werte in produkte] or [("Ausbeute", ["–"] * len(experimente))]
+    zeilen += [(t("Temperatur"), [kern.dezimal(e.temperatur) or "–" for e in experimente]),
+               (t("Zeit"), [kern.dezimal(e.zeit) or "–" for e in experimente]),
+               (t("Status"), [t(e.status) for e in experimente])]
+    produkte = stoffe(kern.PRODUKT, lambda s, o: t("keine Angabe") if o.yield_pct is None else kern.prozent(o.yield_pct))
+    zeilen += ([(t("Ausbeute: {name}", name=name), werte) for name, werte in produkte]
+               or [(t("Ausbeute"), ["–"] * len(experimente))])
     return [(titel, werte, len(set(werte)) > 1) for titel, werte in zeilen]

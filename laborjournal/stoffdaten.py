@@ -20,7 +20,8 @@ from PySide6 import QtWidgets
 from peakwerk.mol import core as mol
 from peakwerk.mol import pubchem
 
-from . import kern
+from . import kern, sprache
+from .sprache import t
 
 ABSCHNITTE = ("density", "melting_point", "boiling_point")
 _FAKTOR = {"g/cucm": 1, "g/ml": 1, "g/cm³": 1, "g/cm3": 1, "g/cc": 1,
@@ -40,12 +41,12 @@ def _frage(s: kern.Stoff) -> tuple[str, str]:
         try:
             return "inchikey", mol.parse_local(s.smiles, "smiles").inchikey
         except ValueError:
-            raise Unbekannt("Die Struktur (SMILES) ist nicht lesbar.") from None
+            raise Unbekannt(t("Die Struktur (SMILES) ist nicht lesbar.")) from None
     if mol.cas_valid(s.cas.strip()):
         return "cas", s.cas.strip()
     if s.name.strip():
         return "name", s.name.strip()
-    raise Unbekannt("Dafür braucht es eine Struktur, eine CAS-Nummer oder einen Namen.")
+    raise Unbekannt(t("Dafür braucht es eine Struktur, eine CAS-Nummer oder einen Namen."))
 
 
 def _cid(art: str, frage: str, fetch) -> int:
@@ -64,7 +65,7 @@ def _cid(art: str, frage: str, fetch) -> int:
                 return cid
         except (LookupError, ValueError, KeyError, TypeError):
             pass
-    raise Unbekannt("PubChem kennt diesen Stoff nicht eindeutig. Mit Struktur oder CAS-Nummer klappt es eher.")
+    raise Unbekannt(t("PubChem kennt diesen Stoff nicht eindeutig. Mit Struktur oder CAS-Nummer klappt es eher."))
 
 
 def hole(s: kern.Stoff, fetch, cache: Path | None = None) -> dict:
@@ -157,15 +158,23 @@ def fluessig(d: dict) -> bool:
 
 
 def temperaturtext(e: pubchem.Entry) -> str:
+    """So wird gespeichert, in jeder Programmsprache deutsch; fürs Fenster ``_anzeige``."""
     lo, hi = _zahl(round(e.low, 1)), _zahl(round(e.high, 1))
     text = f"{lo} °C" if lo == hi else f"{lo}{' bis ' if e.low < 0 else '–'}{hi} °C"
     if e.reduced:
         text += f" ({_zahl(round(e.pressure_mmhg * 1.33322, 1))} mbar)"
-    return text + (" (Zers.)" if e.decomposes else "")
+    return text + (" (Zers.)" if e.decomposes else "")  # de
+
+
+def _anzeige(text: str) -> str:
+    """Gespeicherter Temperaturtext für die Auswahlliste: englisch „-114.8 to -114 °C (dec.)“."""
+    if not sprache.deutsch():
+        text = text.replace(" bis ", " to ").replace("(Zers.)", "(dec.)")  # de
+    return kern.dezimal(text)
 
 
 def _herkunft(wert: float, temperatur: float | None, e: pubchem.Entry) -> str:
-    bei = "Temperatur nicht genannt" if temperatur is None else f"bei {_zahl(round(temperatur, 1))} °C"
+    bei = "Temperatur nicht genannt" if temperatur is None else f"bei {_zahl(round(temperatur, 1))} °C"  # de, gespeichert
     return f"PubChem: {_zahl(wert)} g/mL, {bei} – {e.text} ({e.source})"
 
 
@@ -194,34 +203,36 @@ class Uebernahme(QtWidgets.QDialog):
 
     def __init__(self, parent, d: dict, jetzt: dict[str, str], loesung: bool) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Angaben von PubChem")
+        self.setWindowTitle(t("Angaben von PubChem"))
         self.felder: dict[str, QtWidgets.QComboBox] = {}
         self.herkunft = {}  # Dichtewert → Quellenangabe
         form = QtWidgets.QFormLayout()
         dichte = []
         if not loesung:
             raum = _raumdichte(d) if fluessig(d) else None
-            for w, t, e in dichten(d):
-                bei = "Temperatur nicht genannt" if t is None else f"{_zahl(round(t, 1))} °C"
-                dichte.append((f"{_zahl(w)} g/mL ({bei}) – {e.text} ({e.source})", (w, _herkunft(w, t, e)), bool(raum) and e is raum[2]))
-        self._zeile(form, "density", "Dichte", dichte, jetzt)
-        for feld, k, titel in (("smp_lit", "melting_point", "Schmelzpunkt"), ("siedepunkt", "boiling_point", "Siedepunkt")):
+            for w, grad, e in dichten(d):
+                bei = t("Temperatur nicht genannt") if grad is None else kern.dezimal(f"{_zahl(round(grad, 1))} °C")
+                dichte.append((f"{kern.dezimal(_zahl(w))} g/mL ({bei}) – {e.text} ({e.source})", (w, _herkunft(w, grad, e)),
+                               bool(raum) and e is raum[2]))
+        self._zeile(form, "density", t("Dichte"), dichte, jetzt)
+        for feld, k, titel in (("smp_lit", "melting_point", t("Schmelzpunkt")), ("siedepunkt", "boiling_point", t("Siedepunkt"))):
             beste = _bester(d, k)
-            self._zeile(form, feld, titel, [(f"{temperaturtext(e)} – {e.text} ({e.source})", temperaturtext(e), e is beste)
+            self._zeile(form, feld, titel, [(f"{_anzeige(temperaturtext(e))} – {e.text} ({e.source})", temperaturtext(e), e is beste)
                                             for e in d[k] if e.value is not None], jetzt)
-        self._zeile(form, "cas", "CAS-Nummer", [(c, c, i == 0) for i, c in enumerate(d["cas"])], jetzt)
+        self._zeile(form, "cas", t("CAS-Nummer"), [(c, c, i == 0) for i, c in enumerate(d["cas"])], jetzt)
         self.leer = not self.felder
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        box.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("Übernehmen")
+        box.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(t("Übernehmen"))
+        box.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText(t("Abbrechen"))
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
-        hinweis = QtWidgets.QLabel("Literaturwerte aus PubChem. Bei der Dichte die Temperatur beachten.", objectName="muted")
+        hinweis = QtWidgets.QLabel(t("Literaturwerte aus PubChem. Bei der Dichte die Temperatur beachten."), objectName="muted")
         hinweis.setWordWrap(True)
         lay.addWidget(hinweis)
         if loesung:
-            l2 = QtWidgets.QLabel("Lösung: Hier zählt die Dichte der Lösung, die PubChem nicht kennt.", objectName="muted")
+            l2 = QtWidgets.QLabel(t("Lösung: Hier zählt die Dichte der Lösung, die PubChem nicht kennt."), objectName="muted")
             l2.setWordWrap(True)
             lay.addWidget(l2)
         lay.addLayout(form)
@@ -234,7 +245,7 @@ class Uebernahme(QtWidgets.QDialog):
         liste = QtWidgets.QComboBox()
         liste.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         liste.setMinimumContentsLength(40)
-        liste.addItem(f"behalten: {jetzt[feld]}" if jetzt.get(feld) else "nicht übernehmen", None)
+        liste.addItem(t("behalten: {wert}", wert=_anzeige(jetzt[feld])) if jetzt.get(feld) else t("nicht übernehmen"), None)
         for text, wert, vorschlag in angebote:
             liste.addItem(text, wert)
             liste.setItemData(liste.count() - 1, text, 3)  # ganzer Text beim Zeigen mit der Maus (ToolTipRole)

@@ -476,7 +476,7 @@ def test_foto_und_fruehere_staende(w, monkeypatch):
     assert (w.e.id, w.titel.text(), w.text.toPlainText()) == ("LJ-001", "Früher", "ganz alt")
     assert any("neu" in p.read_text(encoding="utf-8") for p in w.journal.staende(w.e))  # nichts ging verloren
     ziel = w.journal.ordner.parent / "b.docx"
-    bericht.schreibe_word(w.e, w.journal.dateien(w.e), ziel)
+    bericht.schreibe(bericht.bloecke(w.e, w.journal.dateien(w.e)), ziel)
     import zipfile
     assert sum(n.startswith("word/media/") for n in zipfile.ZipFile(ziel).namelist()) == 1
 
@@ -760,11 +760,12 @@ def test_doppelklick_trifft_nichts_auf_der_neuen_seite(w):
     w.neue_reaktion()
     w.haenge_an([DATEN / "ibuprofen_1h"])
     w.oeffne_datei(w.journal.dateien(w.e)[0])
-    knopf = w.messung.inhalt.views[0].findChild(QtWidgets.QPushButton)
+    knopf = next(b for b in w.messung.inhalt.views[0].findChildren(QtWidgets.QPushButton) if b.text().startswith("Probe zuordnen"))
     klicks = []
     knopf.clicked.disconnect()
     knopf.clicked.connect(lambda: klicks.append(1))
-    klick = lambda: QtTest.QTest.mouseClick(knopf, QtCore.Qt.MouseButton.LeftButton)  # noqa: E731
+    ort = knopf.mapTo(w, knopf.rect().center())  # ans Fenster klicken wie eine echte Maus
+    klick = lambda: QtTest.QTest.mouseClick(w.windowHandle(), QtCore.Qt.MouseButton.LeftButton, pos=ort)  # noqa: E731
     klick()
     assert not klicks
     warte(lambda: klick() or klicks)  # die Sperre endet, nachdem die Seite gezeichnet ist

@@ -57,7 +57,9 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 12. **Skalieren …** vervielfacht alle eingetragenen Mengen. Aussehen und Schmelzpunkt des Produkts sowie Hersteller und
     Charge stehen unter **Bearbeiten …**.
 13. **Menü → Frühere Stände …** zeigt ältere Fassungen einer Reaktion (etwa alle 30 Minuten eine) und holt sie zurück.
-14. **Menü → Bericht** als Word oder Markdown.
+14. **Menü → Bericht** als Word, PDF oder Markdown. Was in der Spektrenansicht ausgewertet ist, steht unter „Analytik“ als
+    fertige Zeile (¹H NMR … δ …). Auf Wunsch kommen die Spektren als Bild dazu (Haken beim Erstellen). Bei IR-, MS- und
+    UV-Auswertungen aus früheren Versionen das Spektrum einmal öffnen und mit **Zurück** schließen.
 15. **Status** (unter dem Suchfeld) zeigt nur geplante, laufende, abgeschlossene oder fehlgeschlagene Reaktionen. Ein
     gelber Kasten nennt, wonach gefiltert ist; **Alle anzeigen** hebt alles auf. Die offene Reaktion bleibt immer in der Liste.
 16. In der Übersicht steht bei jeder Reaktion die isolierte **Ausbeute**, sobald die Masse des Produkts eingetragen ist.
@@ -67,6 +69,9 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 18. **Vergleichen:** in der Übersicht mit Strg- oder Umschalt-Klick mehrere Reaktionen markieren und **Vergleichen**
     drücken, oder per Rechtsklick auf eine Reaktion **Mit ähnlichen Ansätzen vergleichen** (gleiches Produkt). Die Tabelle
     färbt Unterschiede gelb, ein Klick auf eine Spaltenüberschrift öffnet die Reaktion.
+19. **Ganze Arbeit abgeben:** Rechtsklick auf ein Projekt → **Projektbericht** (alle Reaktionen samt Unterprojekten, je
+    Reaktion eine neue Seite) oder **Experimentalteil als Word** wie in Abschlussarbeit oder Publikation; diesen gibt es auch
+    im **Menü** für eine einzelne Reaktion. Fehlgeschlagene Reaktionen und solche ohne Produkt lässt er aus und nennt sie.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.

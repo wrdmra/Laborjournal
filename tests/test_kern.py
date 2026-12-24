@@ -132,13 +132,13 @@ def test_bericht(tmp_path, app):
     messung = tmp_path / "ir.csv"
     e.analysen = {"ir.csv": "IR|ATR"}
     e.literatur = [kern.Literatur("https://doi.org/10.1/x", "Muster 1999")]
-    bericht.schreibe_markdown(e, [messung], tmp_path / "b.md")
+    bericht.schreibe(bericht.bloecke(e, [messung]), tmp_path / "b.md")
     md = (tmp_path / "b.md").read_text(encoding="utf-8")
     assert md.startswith("# Lithiierung | Test") and "n-BuLi (2,5 M in Hexan)" in md and "4,40 mL" in md
     assert "[1] Muster 1999 – https://doi.org/10.1/x" in md
     assert "IR\\|ATR" in md and (tmp_path / "b-schema.png").stat().st_size > 1000
     assert md.index("b-schema.png") < md.index("Eingesetzte Stoffe") < md.index("Unter Argon.")
-    bericht.schreibe_word(e, [messung], tmp_path / "b.docx")
+    bericht.schreibe(bericht.bloecke(e, [messung]), tmp_path / "b.docx")
     with zipfile.ZipFile(tmp_path / "b.docx") as z:
         assert "Dann erwärmt." in z.read("word/document.xml").decode() and "word/media/schema.png" in z.namelist()
     assert json.dumps(e.schritte[0].text)

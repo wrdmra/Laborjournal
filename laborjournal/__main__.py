@@ -62,7 +62,8 @@ def main() -> None:
         w._zur_reaktion()
         w.tabelle.setze_ein(kern.Stoff(name="Ethanol", formula="C2H6O", smiles="CCO", given="g", value=1.0), kern.EDUKT)
         w.tabelle.setze_ein(kern.Stoff(name="Acetaldehyd", formula="C2H4O", smiles="CC=O"), kern.PRODUKT)
-        bericht.schreibe_word(w.e, [], ordner / "bericht.docx")
+        for datei in ("bericht.docx", "bericht.pdf"):
+            bericht.schreibe(bericht.bloecke(w.e, []), ordner / datei)
         w.close()
         sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 and spektren else 1)
     QtCore.QTimer.singleShot(1000, w, w.lade_vor)

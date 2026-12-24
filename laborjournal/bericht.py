@@ -1,7 +1,9 @@
-"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Zeitschritte, DC, Aufreinigung, Durchführung, Analytik mit Fotos."""
+"""Bericht zu einer Reaktion oder einem Projekt als Word-, PDF- oder Markdown-Datei (Name, Schema, Einsatzmengen, Zeitschritte, DC,
+Aufreinigung, Durchführung, Analytik mit Fotos) und der Experimentalteil für Abschlussarbeit oder Publikation."""
 
 from __future__ import annotations
 
+import html
 import re
 import tempfile
 from datetime import datetime
@@ -10,7 +12,7 @@ from pathlib import Path
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
-from . import kern
+from . import auswertung, kern
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
 EMU_JE_PIXEL = 9525
@@ -34,22 +36,32 @@ def zeitpunkt(iso: str) -> str:
     return f"{datetime.fromisoformat(iso):%d.%m.%Y %H:%M}" if iso else ""
 
 
-def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
-    """``("titel"|"kopf"|"text", Text)``, ``("schema",)`` und ``("tabelle", Zeilen mit Kopfzeile, Breitenanteile)``."""
+def masse(mg):
+    return "" if mg is None else ansatz.mass_text(mg, True)
+
+
+def mmol(n):
+    return "" if n is None else f"{ansatz.sig(n, 3, True)} mmol"
+
+
+def name(r):
+    return ansatz.label(r) + (f" ({kern.loesung(r)})" if r.conc is not None else "")
+
+
+def literatur(e: kern.Experiment) -> str:
+    return "\n".join(f"[{i}] " + " – ".join(x for x in (z.text, z.link) if x) for i, z in enumerate(e.literatur, 1))
+
+
+def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None = None,
+            spektren: list[tuple[Path, str]] = ()) -> list[tuple]:
+    """``("titel"|"abschnitt"|"produkt"|"kopf"|"text", Text)``, ``("seite",)``, ``("schema", SVG)``,
+    ``("tabelle", Zeilen mit Kopfzeile, Breitenanteile)`` und ``("bild", Pfad, Unterschrift[, Bildpunkte])``.
+    ``hinweise`` sammelt, was im Bericht fehlt."""
     res = kern.rechne(e.rows)
-    b: list[tuple] = [("titel", e.name or e.id), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema",)]
-
-    def masse(mg):
-        return "" if mg is None else ansatz.mass_text(mg, True)
-
-    def mmol(n):
-        return "" if n is None else f"{ansatz.sig(n, 3, True)} mmol"
+    b: list[tuple] = [("titel", e.name or e.id), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema", _schema(e))]
 
     def molmasse(m):
         return "" if m is None else f"{m:.2f}".replace(".", ",")
-
-    def name(r):
-        return ansatz.label(r) + (f" ({kern.loesung(r)})" if r.conc is not None else "")
 
     paare = list(zip(e.rows, res.rows))
     einsatz = [[r.role, name(r) + (f" – {r.herkunft}" if r.herkunft else ""), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True),
@@ -85,11 +97,11 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
     if dateien:
         b += [("kopf", "Analytik"),
               ("tabelle", [["Messung", "Datei"], *([e.analysen.get(p.name, ""), p.name] for p in dateien)], (50, 50))]
+        b += [("text", z) for z in auswertung.zeilen(dateien, [] if hinweise is None else hinweise)]
         b += [("bild", p, e.analysen.get(p.name) or p.stem) for p in dateien if p.suffix.lower() in BILDER]
+        b += [("bild", p, titel, 2000) for p, titel in spektren]
     if e.literatur:
-        b += [("kopf", "Literatur"),
-              ("text", "\n".join(f"[{i}] " + " – ".join(x for x in (z.text, z.link) if x)
-                                 for i, z in enumerate(e.literatur, 1)))]
+        b += [("kopf", "Literatur"), ("text", literatur(e))]
     return b
 
 
@@ -97,59 +109,243 @@ def merkmale(r: kern.Stoff) -> str:
     return ", ".join(x for x in (r.aussehen, f"Smp. {r.schmelzpunkt}" if r.schmelzpunkt else "", r.herkunft) if x)
 
 
-def _schema_png(e: kern.Experiment, ziel: Path) -> tuple[int, int] | None:
-    """Schema als PNG; Größe in Bildpunkten bei 100 % oder ``None`` ohne Edukt bzw. Produkt."""
+# ------------------------------------------------------------------ Projekt und Experimentalteil
+def reihenfolge(journal: kern.Journal, projekt: kern.Projekt, sortierung) -> list[tuple[str, kern.Experiment]]:
+    """Alle Reaktionen des Projekts samt Unterprojekten als (Unterprojekt „A / B“, Reaktion); leerer Text = direkt im Projekt."""
+    def walk(p, weg):
+        yield from ((" / ".join(weg), e) for e in sorted(journal.experimente.values(), key=lambda e: (len(e.id), e.id))
+                    if e.projekt == p.id)
+        for q in sorted((q for q in journal.projekte if q.eltern == p.id), key=lambda q: sortierung(q.name)):
+            if q not in journal.pfad(p.eltern):  # Ringschluss in einer von Hand geänderten Datei
+                yield from walk(q, [*weg, q.name])
+
+    return list(walk(projekt, []))
+
+
+def ausgelassen(e: kern.Experiment) -> str:
+    """Warum die Reaktion nicht in den Experimentalteil gehört; leer, wenn sie gehört."""
+    if e.status == kern.STATUS[3]:
+        return "fehlgeschlagen"
+    return "" if any(r.role == kern.PRODUKT for r in e.rows) else "ohne Produkt"
+
+
+def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str]) -> list[tuple]:
+    """Eine Reaktion wie in einer Arbeit: Produkt, Schema, Einsatz, Durchführung (unverändert), Ausbeute, Analytik, Literatur."""
+    paare = list(zip(e.rows, kern.rechne(e.rows).rows))
+    produkte = [(r, o) for r, o in paare if r.role == kern.PRODUKT]
+    b: list[tuple] = [("produkt", " und ".join(ansatz.label(r) for r, _ in produkte)), ("schema", _schema(e))]
+
+    def mit(r, *angaben):
+        text = ", ".join(x for x in angaben if x)
+        return ansatz.label(r) + (f" ({text})" if text else "")
+
+    def einsatz(r, o):
+        volumen = "" if o.volume is None else ansatz.volume_text(o.volume, True)
+        if r.role == kern.LOESUNGSMITTEL:
+            return mit(r, volumen or masse(o.mass))
+        eq = "" if o.eq is None else ansatz.eq_text(r, o.eq, True)
+        return mit(r, "" if r.conc is not None else masse(o.mass), volumen, kern.loesung(r), mmol(o.n), eq)
+
+    if stoffe := [einsatz(r, o) for r, o in paare if r.role != kern.PRODUKT]:
+        b.append(("text", f"Einsatz: {', '.join(stoffe)}."))
+    if e.text.strip():
+        b.append(("text", e.text.strip()))
+    if reinigung := [f"{a.art} ({angaben})" if angaben else a.art for a in e.aufreinigungen
+                     for angaben in ["; ".join(filter(None, (a.angaben(), a.bemerkung)))]]:
+        b.append(("text", f"Aufreinigung: {'; '.join(reinigung)}."))
+    saetze = []
+    for r, o in produkte:
+        ausbeute = "" if o.mass is None else mit(r, masse(o.mass), mmol(o.n), "" if o.yield_pct is None else f"{o.yield_pct:.0f} %")
+        if ausbeute or r.aussehen:
+            saetze.append(", ".join(x for x in (ausbeute or ansatz.label(r), r.aussehen) if x))
+    saetze = [f"Ausbeute: {'; '.join(saetze)}"] if saetze else []
+    saetze += [(f"{ansatz.label(r)}: " if len(produkte) > 1 else "") + f"Smp. {r.schmelzpunkt}" for r, _ in produkte if r.schmelzpunkt]
+    if dc := next((d for d in reversed(e.dc) if d.rf.strip()), None):  # die letzte DC zeigt am ehesten das Produkt
+        rf = dc.rf.strip()
+        saetze.append((rf if rf.lower().startswith("rf") else f"Rf = {rf}") + (f" ({dc.laufmittel})" if dc.laufmittel else ""))
+    if saetze:
+        b.append(("text", " ".join(s.rstrip(".") + "." for s in saetze)))
+    b += [("text", z.rstrip(".") + ".") for z in auswertung.zeilen(dateien, hinweise)]
+    if e.literatur:
+        b.append(("text", literatur(e)))
+    return b
+
+
+# ------------------------------------------------------------------ Schreiben
+def _schema(e: kern.Experiment) -> str:
+    """Leer, solange weder Edukt noch Produkt da ist."""
+    try:
+        return e.schema()
+    except ValueError:
+        return ""
+
+
+def _schema_png(svg: str, ziel: Path) -> tuple[int, int] | None:
+    """Schema als PNG mit vierfacher Auflösung (scharf im Druck); Größe in Bildpunkten bei 100 % oder ``None``
+    ohne Schema."""
     from peakwerk.ansatz_view import scheme_image
 
-    try:
-        svg = e.schema()
-    except ValueError:
+    if not svg:
         return None
-    bild = scheme_image(svg, 3)
+    bild = scheme_image(svg, 4)
     if not bild.save(str(ziel), "PNG"):
         raise OSError(f"Bild konnte nicht gespeichert werden: {ziel}")
-    return bild.width() // 3, bild.height() // 3
+    return bild.width() // 4, bild.height() // 4
 
 
-def schreibe_word(e: kern.Experiment, dateien: list[Path], ziel: Path) -> None:
+def schreibe(b: list[tuple], ziel: Path) -> None:
+    ziel = Path(ziel)
+    {".docx": schreibe_word, ".pdf": schreibe_pdf, ".md": schreibe_markdown}[ziel.suffix.lower()](b, ziel)
+
+
+def schreibe_word(b: list[tuple], ziel: Path) -> None:
     from peakwerk.publication_export import write_docx
 
+    ueberschrift = {"titel": (36, 0), "abschnitt": (30, 0), "produkt": (24, 1), "kopf": (26, 1)}
     with tempfile.TemporaryDirectory() as tmp:
-        png = Path(tmp) / "schema.png"
-        groesse = _schema_png(e, png)
-        out = []
-        for art, *args in bloecke(e, dateien):
-            if art == "titel":
-                out.append(("p", args[0], 36, False, 0))
-            elif art == "kopf":
-                out.append(("p", args[0], 26, False, 1))
+        out, neue_seite = [], False
+        for art, *args in b:
+            if art == "seite":
+                neue_seite = True
+            elif art in ueberschrift:
+                out.append(("p", args[0], ueberschrift[art][0], neue_seite, ueberschrift[art][1]))
+                neue_seite = False
             elif art == "text":
                 out += [("p", zeile) for zeile in args[0].splitlines()]
             elif art == "tabelle":
                 out.append(("table", args[0], [BREITE * a // 100 for a in args[1]]))
             elif art == "bild":
-                bild = lade_bild(args[0], 1400, 1400)
+                kante = args[2] if len(args) > 2 else 1400
+                bild = lade_bild(args[0], kante, kante)
                 datei = Path(tmp) / f"bild{len(out)}.png"
                 if bild.isNull() or not bild.save(str(datei), "PNG"):
                     continue  # nicht lesbar: steht in der Tabelle „Analytik“
                 k = min(1, 5940000 / (bild.width() * EMU_JE_PIXEL), 3000000 / (bild.height() * EMU_JE_PIXEL))
                 out += [("img", datei, args[1], *(round(x * EMU_JE_PIXEL * k) for x in (bild.width(), bild.height()))), ("p", args[1])]
-            elif groesse:
-                b, h = groesse
-                breite = min(5940000, b * EMU_JE_PIXEL)
-                out.append(("img", png, "Reaktionsschema", breite, breite * h // b))
+            else:
+                png = Path(tmp) / ("schema.png" if not (Path(tmp) / "schema.png").exists() else f"schema{len(out)}.png")
+                if groesse := _schema_png(args[0], png):
+                    bb, h = groesse
+                    breite = min(5940000, bb * EMU_JE_PIXEL)
+                    out.append(("img", png, "Reaktionsschema", breite, breite * h // bb))
         write_docx(Path(ziel), out)
 
 
-def schreibe_markdown(e: kern.Experiment, dateien: list[Path], ziel: Path) -> None:
+def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
+    """A4-PDF mit Qt: Text bleibt Text, Bilder werden verlustfrei in voller Auflösung eingebettet."""
+    from PySide6 import QtCore, QtGui
+
+    datei = QtCore.QSaveFile(str(ziel))  # die alte Datei erst ersetzen, wenn alles geschrieben ist
+    if not datei.open(QtCore.QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(f"{ziel}: {datei.errorString()}")
+    w = QtGui.QPdfWriter(datei)
+    w.setPageSize(QtGui.QPageSize(QtGui.QPageSize.PageSizeId.A4))
+    w.setResolution(96)
+    w.setPageMargins(QtCore.QMarginsF(18, 16, 18, 16), QtGui.QPageLayout.Unit.Millimeter)
+    breite, hoehe = w.width(), w.height()
+    doc = QtGui.QTextDocument()
+    doc.documentLayout().setPaintDevice(w)  # Schriftgrößen wie auf dem Papier, nicht wie am Bildschirm
+    doc.setDefaultFont(QtGui.QFont("Arial", 10))
+    teile, neue_seite, bilder = [], False, 0
+
+    def bild(img, b_px: float, h_px: float) -> str:
+        nonlocal bilder
+        bilder += 1
+        doc.addResource(QtGui.QTextDocument.ResourceType.ImageResource, QtCore.QUrl(f"bild{bilder}"), img)
+        k = min(1, (breite - 10) / b_px, hoehe * 0.9 / h_px)
+        return f"<img src='bild{bilder}' width='{int(b_px * k)}' height='{int(h_px * k)}'>"
+
+    def text(t: str) -> str:
+        return html.escape(t).replace("\n", "<br>")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for art, *args in b:
+            if art == "seite":
+                neue_seite = True
+            elif art in ("titel", "abschnitt", "produkt", "kopf"):
+                h = {"titel": 1, "abschnitt": 1, "produkt": 3, "kopf": 2}[art]
+                stil = " style='page-break-before:always'" if neue_seite else ""
+                teile.append(f"<h{h}{stil}>{text(args[0])}</h{h}>")
+                neue_seite = False
+            elif art == "text":
+                teile.append(f"<p style='white-space:pre-wrap'>{text(args[0])}</p>")
+            elif art == "tabelle":
+                zeilen = ["<tr>" + "".join(f"<{z} align='left' width='{a}%'>{text(x)}</{z}>" for x, a in zip(zeile, args[1])) + "</tr>"
+                          for zeile, z in zip(args[0], ["th"] + ["td"] * len(args[0]))]
+                teile.append("<table border='1' cellspacing='0' cellpadding='3' width='100%' style='font-size:8pt;"
+                             f"border-collapse:collapse'><thead>{zeilen[0]}</thead>{''.join(zeilen[1:])}</table>")
+            elif art == "bild":
+                kante = args[2] if len(args) > 2 else 1400
+                img = lade_bild(args[0], kante, kante)
+                if not img.isNull():
+                    # Spektren auf volle Breite, Fotos höchstens 83 mm hoch wie in Word
+                    k = (breite - 10) / img.width() if len(args) > 2 else min(1, 314 / img.height())
+                    teile.append(f"<p>{bild(img, img.width() * k, img.height() * k)}<br>{text(args[1])}</p>")
+            else:
+                png = Path(tmp) / "schema.png"
+                if groesse := _schema_png(args[0], png):
+                    teile.append(f"<p>{bild(QtGui.QImage(str(png)), *groesse)}</p>")
+        doc.setDefaultStyleSheet("h2 { margin-top: 16px; }")
+        doc.setHtml("".join(teile))
+    doc.setPageSize(QtCore.QSizeF(breite, hoehe))
+    _ueberschriften_mitnehmen(doc, hoehe)
+    maler = QtGui.QPainter(w)
+    maler.setRenderHint(QtGui.QPainter.RenderHint.LosslessImageRendering)
+    ctx = QtGui.QAbstractTextDocumentLayout.PaintContext()
+    ctx.palette.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor("black"))  # auch im dunklen Modus
+    for seite in range(doc.pageCount()):
+        if seite:
+            w.newPage()
+        maler.save()
+        maler.translate(0, -seite * hoehe)
+        ctx.clip = QtCore.QRectF(0, seite * hoehe, breite, hoehe)
+        maler.setClipRect(ctx.clip)
+        doc.documentLayout().draw(maler, ctx)
+        maler.restore()
+    maler.end()
+    del w
+    if not datei.commit():
+        raise OSError(f"{ziel}: {datei.errorString()}")
+
+
+def _ueberschriften_mitnehmen(doc, hoehe: int) -> None:
+    """Keine Überschrift allein am Seitenende: dann beginnt sie auf der nächsten Seite (Qt kennt kein „mit nächstem zusammen“)."""
+    from PySide6 import QtGui
+
+    block = doc.begin()
+    while block.isValid():
+        folgt = block.next()
+        if block.blockFormat().headingLevel() and folgt.isValid():
+            doc.pageCount()  # nach einer Änderung neu umbrechen, sonst liegen keine Zeilen vor
+            lage = doc.documentLayout().blockBoundingRect
+            kopf, unten = lage(block), lage(folgt).top()
+            if folgt.layout().lineCount():
+                zeile = folgt.layout().lineAt(0)
+                unten += zeile.y() + zeile.height()
+            if kopf.top() // hoehe != unten // hoehe and kopf.top() % hoehe > hoehe / 5:  # oben gäbe es eine leere Seite
+                f = block.blockFormat()
+                f.setPageBreakPolicy(QtGui.QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore)
+                QtGui.QTextCursor(block).setBlockFormat(f)
+        block = folgt
+
+
+def schreibe_markdown(b: list[tuple], ziel: Path) -> None:
     ziel = Path(ziel)
-    png = ziel.with_name(ziel.stem + "-schema.png")
-    out = []
-    for art, *args in bloecke(e, dateien):
-        if art == "titel":
-            out.append(f"# {args[0]}")
-        elif art == "kopf":
-            out.append(f"## {args[0]}")
+    ebene = {"titel": "#", "abschnitt": "#", "produkt": "###", "kopf": "##"}
+    out, benutzt = [], set()
+
+    def frei(stamm: str) -> Path:
+        n, name_ = 2, stamm
+        while name_ in benutzt:
+            name_, n = f"{stamm}-{n}", n + 1
+        benutzt.add(name_)
+        return ziel.with_name(f"{ziel.stem}-{name_}.png")
+
+    for art, *args in b:
+        if art == "seite":
+            continue
+        if art in ebene:
+            out.append(f"{ebene[art]} {args[0]}")
         elif art == "text":
             # zwei Leerzeichen am Ende = Zeilenumbruch in Markdown
             out.append(re.sub(r"(?<=\S)\n(?=\S)", "  \n", args[0]))
@@ -158,9 +354,14 @@ def schreibe_markdown(e: kern.Experiment, dateien: list[Path], ziel: Path) -> No
             zeilen.insert(1, "|" + " --- |" * len(args[1]))
             out.append("\n".join(zeilen))
         elif art == "bild":
-            bild, datei = lade_bild(args[0], 1400, 1400), ziel.with_name(f"{ziel.stem}-{args[0].stem}.png")
-            if not bild.isNull() and bild.save(str(datei), "PNG"):
-                out.append(f"![{args[1]}](<{datei.name}>)")
-        elif _schema_png(e, png):
-            out.append(f"![Reaktionsschema](<{png.name}>)")
+            kante = args[2] if len(args) > 2 else 1400
+            bild = lade_bild(args[0], kante, kante)
+            if not bild.isNull():
+                datei = frei(args[0].stem)
+                if bild.save(str(datei), "PNG"):
+                    out.append(f"![{args[1]}](<{datei.name}>)")
+        else:
+            png = frei("schema")
+            if _schema_png(args[0], png):
+                out.append(f"![Reaktionsschema](<{png.name}>)")
     write_text(ziel, "\n\n".join(out) + "\n")

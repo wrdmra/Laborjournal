@@ -10,7 +10,9 @@ einem Release starten. Peakwerk ist enthalten und muss nicht extra installiert s
 
 ## Bedienung
 
-1. **Neue Reaktion** anlegen und benennen. Gespeichert wird laufend von selbst.
+1. Links **Neues Projekt …** anlegen (z. B. „Praktikum X“). Über **+** am Projekt kommen Unterprojekte (z. B. „Versuch 1“)
+   und Reaktionen hinein, beliebig tief. Verschieben durch Ziehen, Umbenennen und Löschen per Rechtsklick. Gespeichert
+   wird laufend von selbst.
 2. Rechts **Moleküle** hinzufügen: Name, CAS-Nummer, PubChem-CID, SMILES oder Summenformel eingeben oder **Zeichnen …**.
    Bei Namen und Nummern wird nur dieser Text an PubChem gesendet.
 3. Molekül in die Tabelle ziehen: Edukt, Reagenz, Katalysator, Lösungsmittel oder Produkt. Zeilen lassen sich ebenso
@@ -22,7 +24,9 @@ einem Release starten. Peakwerk ist enthalten und muss nicht extra installiert s
 6. **Protokoll:** Schritt und Temperatur eintragen, **Timer starten**, später **Stopp**. Zeiten lassen sich nachträglich
    ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem Programm weiter.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen. Ein Klick öffnet das Spektrum in Peakwerk.
-8. **Menü → Bericht** als Word oder Markdown.
+8. **Literatur:** DOI, Link oder freie Angabe eintragen. Zu einer DOI holt das Programm Autoren, Titel und Zeitschrift von
+   Crossref; ein Klick öffnet die Arbeit.
+9. **Menü → Bericht** als Word oder Markdown.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.

@@ -39,11 +39,11 @@ EN: dict[str, str] = {
     "Zeit": "Time",
     "Bleibt das Feld leer, gilt, was sich aus den Zeitschritten ergibt (grau).":
         "If left empty, the value follows from the timed steps (shown in gray).",
-    "Name wird bei PubChem gesucht …": "Searching PubChem for the name…",
+    "Name wird gesucht …": "Looking up the name…",
     "PubChem antwortet gerade nicht, neuer Versuch folgt (oder Name eintragen: Doppelklick)":
         "PubChem is not responding, will retry (or double-click to enter a name)",
-    "PubChem kennt für diese Struktur keinen Namen, bitte selbst eintragen: Doppelklick":
-        "PubChem has no name for this structure, please enter one: double-click",
+    "PubChem und CACTUS kennen dazu keinen Namen, bitte selbst eintragen: Doppelklick":
+        "PubChem and CACTUS have no name for it, please enter one: double-click",
     "Stoffe und Mengen": "Compounds and amounts",
     "Stoffe": "Compounds",
     "Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. Fett steht, was du eingetragen hast, der Rest wird berechnet.":

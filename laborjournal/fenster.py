@@ -660,9 +660,9 @@ class Zellen(QtWidgets.QStyledItemDelegate):
         model.setData(index, text.strip())
 
 
-SUCHT_NAMEN = sprache.merke("Name wird bei PubChem gesucht …")
+SUCHT_NAMEN = sprache.merke("Name wird gesucht …")
 KEIN_PUBCHEM = sprache.merke("PubChem antwortet gerade nicht, neuer Versuch folgt (oder Name eintragen: Doppelklick)")
-UNBEKANNT = sprache.merke("PubChem kennt für diese Struktur keinen Namen, bitte selbst eintragen: Doppelklick")
+UNBEKANNT = sprache.merke("PubChem und CACTUS kennen dazu keinen Namen, bitte selbst eintragen: Doppelklick")
 
 
 class Reaktionstabelle(QtWidgets.QTreeWidget):
@@ -2847,7 +2847,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             if url and url not in self._gefragt:
                 self._gefragt.add(url)
                 self._zeige_namensstand(s, SUCHT_NAMEN)
-                ui.background(self, lambda url=url: self.fetch(url), lambda r, s=replace(s), url=url: self._name_da(s, url, r))
+                ui.background(self, lambda s=replace(s), url=url, fetch=self.fetch: kern.hole_name(s, url, fetch),
+                              lambda r, s=replace(s), url=url: self._name_da(s, url, r))
 
     def _zeige_namensstand(self, s: Stoff, stand: str) -> None:
         self.tabelle.namensstand[s.smiles, s.formula] = stand
@@ -2863,22 +2864,18 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self._zeige_namensstand(gesucht, KEIN_PUBCHEM)
             QtCore.QTimer.singleShot(60_000, self, self._suche_namen)
             return
-        try:
-            fund = None if isinstance(antwort, Exception) else kern.lies_name(antwort, gesucht)
-        except (ValueError, KeyError):
-            fund = None
-        if fund is None:
+        if isinstance(antwort, Exception):
             self._zeige_namensstand(gesucht, UNBEKANNT)
             return
         self._gefragt.discard(url)
         passt = lambda x: not x.name.strip() and (x.smiles, x.formula) == (gesucht.smiles, gesucht.formula)  # noqa: E731
         for x in filter(passt, self.journal.molekuele):
-            x.name, x.cid = fund
+            x.name, x.cid = antwort
             self._molekuele_ungespeichert = True
         self._merke()
         zeilen = [x for x in (self.e.rows if self.e else ()) if passt(x)]
         for x in zeilen:
-            x.name, x.cid = fund
+            x.name, x.cid = antwort
         if zeilen:
             self.tabelle._fertig(self.tabelle.gewaehlt())
 

@@ -68,9 +68,16 @@ def _cid(art: str, frage: str, fetch) -> int:
     raise Unbekannt(t("PubChem kennt diesen Stoff nicht eindeutig. Mit Struktur oder CAS-Nummer klappt es eher."))
 
 
+def _cactus_cas(s: kern.Stoff, fetch) -> list[str]:
+    try:
+        return [x for x in kern.cactus(s, "cas", fetch) if mol.cas_valid(x)]
+    except ConnectionError:
+        return []  # nur eine Ergänzung
+
+
 def hole(s: kern.Stoff, fetch, cache: Path | None = None) -> dict:
     """``{"cid", "cas": [...], "density": [Entry], "melting_point": …, "boiling_point": …}``.
-    ``Unbekannt``: nicht gefunden; ``ConnectionError``: kein Netz."""
+    Fehlt die CAS-Nummer bei PubChem, kommt sie von CACTUS (dann ``"cactus": True``). ``Unbekannt``: nicht gefunden; ``ConnectionError``: kein Netz."""
     art, frage = _frage(s)
     datei = cache / (hashlib.sha1(f"lj:{art}:{frage}".encode()).hexdigest()[:16] + ".json") if cache else None
     if datei and datei.is_file() and time.time() - datei.stat().st_mtime < pubchem.MAX_AGE_DAYS * 86400:
@@ -79,13 +86,20 @@ def hole(s: kern.Stoff, fetch, cache: Path | None = None) -> dict:
             return {**d, **{k: [pubchem.Entry(**e) for e in d[k]] for k in ABSCHNITTE}}
         except (OSError, ValueError, TypeError, KeyError):
             pass  # beschädigt: neu abrufen
-    cid = _cid(art, frage, fetch)
+    try:
+        cid = _cid(art, frage, fetch)
+    except Unbekannt:
+        if cas := _cactus_cas(s, fetch):
+            return {"cid": None, "cas": cas, "cactus": True, **{k: [] for k in ABSCHNITTE}}
+        raise
     d = {"cid": cid, "cas": []}
     try:
         infos = json.loads(fetch(mol.SYNONYMS.format(cids=cid)))["InformationList"]["Information"]
         d["cas"] = list(dict.fromkeys(x for i in infos for x in i.get("Synonym", []) if mol.cas_valid(x)))
     except (LookupError, ValueError, KeyError, TypeError):
         pass
+    if not d["cas"] and (cas := _cactus_cas(s, fetch)):
+        d["cas"], d["cactus"] = cas, True
     for k in ABSCHNITTE:
         rec = pubchem._get(fetch, cid, pubchem.HEADINGS[k])
         d[k] = pubchem._entries(rec, k) if rec else []
@@ -219,7 +233,7 @@ class Uebernahme(QtWidgets.QDialog):
             beste = _bester(d, k)
             self._zeile(form, feld, titel, [(f"{_anzeige(temperaturtext(e))} – {e.text} ({e.source})", temperaturtext(e), e is beste)
                                             for e in d[k] if e.value is not None], jetzt)
-        self._zeile(form, "cas", t("CAS-Nummer"), [(c, c, i == 0) for i, c in enumerate(d["cas"])], jetzt)
+        self._zeile(form, "cas", t("CAS-Nummer (von CACTUS)") if d.get("cactus") else t("CAS-Nummer"), [(c, c, i == 0) for i, c in enumerate(d["cas"])], jetzt)
         self.leer = not self.felder
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)

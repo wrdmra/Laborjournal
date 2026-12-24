@@ -140,6 +140,42 @@ def lies_name(antwort: str, s: Stoff) -> tuple[str, int] | None:
     return (titel or iupac, int(treffer[0]["CID"])) if titel or iupac else None
 
 
+CACTUS = "https://cactus.nci.nih.gov/chemical/structure/InChIKey={key}/{was}"
+
+
+def cactus(s: Stoff, was: str, fetch) -> list[str]:
+    """Zweite Quelle neben PubChem (US-Krebsinstitut): ``was`` ist „iupac_name“ oder „cas“. Leer, wenn der Stoff dort fehlt oder
+    keine Struktur hat; ``ConnectionError`` ohne Netz. Gesendet wird nur der InChIKey."""
+    if not s.smiles.strip():
+        return []
+    try:
+        antwort = fetch(CACTUS.format(key=mol.parse_local(s.smiles, "smiles").inchikey, was=was))
+    except (LookupError, ValueError):
+        return []
+    except ConnectionError as e:
+        if str(e) == "HTTP 500":  # so antwortet CACTUS auf unbekannte Stoffe
+            return []
+        raise
+    return [] if "<" in antwort else list(dict.fromkeys(z.strip() for z in antwort.splitlines() if z.strip()))
+
+
+def hole_name(s: Stoff, url: str, fetch) -> tuple[str, int | None]:
+    """Name und PubChem-Nummer, erst von PubChem (``url`` aus ``namensfrage``), sonst von CACTUS (ohne Nummer).
+    ``LookupError``: beide kennen ihn nicht; ``ConnectionError``: eine Quelle antwortet nicht, später noch einmal."""
+    fund = stoerung = None
+    try:
+        fund = lies_name(fetch(url), s)
+    except ConnectionError as e:
+        stoerung = e
+    except (LookupError, ValueError):
+        pass
+    if fund:
+        return fund
+    if namen := cactus(s, "iupac_name", fetch):
+        return namen[0], None
+    raise stoerung or LookupError(url)
+
+
 _EINHEITEN = {
     "masse": {"": ("mg", 1), "mg": ("mg", 1), "g": ("g", 1), "kg": ("g", 1000), "µg": ("mg", 0.001)},
     "volumen": {"": ("ml", 1), "ml": ("ml", 1), "µl": ("ul", 1), "l": ("ml", 1000)},

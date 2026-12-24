@@ -1,6 +1,7 @@
 """Daten, Berichte, Vergleich."""
 
 EN: dict[str, str] = {
+    "CAS-Nummer (von CACTUS)": "CAS number (from CACTUS)",
     # Gruppen, Status, Rollen
     "Edukte": "Starting materials", "Reagenzien": "Reagents", "Katalysatoren": "Catalysts", "Produkte": "Products",
     "Edukt": "Starting material", "Reagenz": "Reagent", "Katalysator": "Catalyst", "Lösungsmittel": "Solvent", "Produkt": "Product",

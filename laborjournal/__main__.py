@@ -71,7 +71,8 @@ def main() -> None:
         pdf = QtPdf.QPdfDocument(None)
         pdf.load(str(ordner / "bericht.pdf"))
         sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 and spektren and bilder
-                 and "Ethanol" in pdf.getAllText(0).text() else 1)
+                 and "Ethanol" in pdf.getAllText(0).text()
+                 and kern.bilde_name(kern.Stoff(smiles="CC(S)CC(S)c1ccccc1")) == "1-phenylbutane-1,3-dithiol" else 1)
     QtCore.QTimer.singleShot(1000, w, w.lade_vor)
     QtCore.QTimer.singleShot(5000, w, w.backup_wenn_faellig)
     if getattr(sys, "frozen", False):  # nur das installierte Programm aktualisiert sich

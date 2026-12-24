@@ -25,7 +25,10 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Fehlt der Name, etwa nach dem Zeichnen, wird er von selbst bei PubChem geholt (gesendet wird nur der InChIKey, bei
    anorganischen Stoffen die Formel). Antwortet PubChem nicht oder kennt es den Stoff nicht, fragt das Programm **CACTUS**, das
    Verzeichnis des US-Krebsinstituts; von dort kommt auch die CAS-Nummer, wenn sie bei PubChem fehlt. Wie weit die Suche ist, steht beim Stoff: Sind beide nicht erreichbar,
-   versucht es das Programm jede Minute wieder; kennen beide den Stoff nicht, bleibt die Summenformel stehen, bis du einen Namen einträgst.
+   versucht es das Programm jede Minute wieder; kennen beide den Stoff nicht,
+   bildet das Programm den Namen ohne Netz selbst aus der Struktur (NISPO, englisch nach den IUPAC-Regeln). Beim Stoff steht dann
+   „Name automatisch aus der Struktur gebildet“, bis du ihn änderst. Geht auch das nicht (z. B. bei mehr als 70 Atomen ohne H),
+   bleibt die Summenformel stehen, bis du einen Namen einträgst.
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
 4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
    fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält
@@ -170,7 +173,7 @@ wiederherstellen …** entpackt in einen leeren Ordner, das bisherige Journal bl
 
 ```
 git clone --recurse-submodules https://github.com/wrdmra/Laborjournal
-pip install -e vendor/peakwerk pytest
+pip install -e vendor/peakwerk nispo==0.2.2 pytest
 python -m laborjournal
 pytest
 ```

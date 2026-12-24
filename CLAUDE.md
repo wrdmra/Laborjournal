@@ -23,7 +23,7 @@ Chemiker:in, keine Programmiererfahrung. Auf Deutsch und ohne Fachjargon antwort
 ```
 git submodule update --init
 py -m venv .venv
-.venv\Scripts\pip install -e vendor/peakwerk pytest
+.venv\Scripts\pip install -e vendor/peakwerk nispo==0.2.2 pytest
 .venv\Scripts\python -m pytest -q
 .venv\Scripts\python -m laborjournal   # öffnet das zuletzt benutzte, also echte Journal: nur ansehen
 ```

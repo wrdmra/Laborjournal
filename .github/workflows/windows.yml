@@ -22,7 +22,7 @@ jobs:
           cache: pip
           cache-dependency-path: "**/pyproject.toml"
       - name: Installieren
-        run: pip install -e vendor/peakwerk pytest pyinstaller
+        run: pip install -e vendor/peakwerk nispo==0.2.2 pytest pyinstaller
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
@@ -36,7 +36,7 @@ jobs:
       - name: Programm bauen
         run: >
           pyinstaller --noconfirm --windowed --name laborjournal --paths . --paths vendor/peakwerk --copy-metadata gemmi
-          --collect-submodules peakwerk
+          --collect-submodules peakwerk --collect-all nispo
           --add-data "vendor/peakwerk/peakwerk/ir/vendor;peakwerk/ir/vendor"
           --add-data "vendor/peakwerk/peakwerk/ir/data;peakwerk/ir/data"
           --add-data "vendor/peakwerk/peakwerk/nmr/data;peakwerk/nmr/data"

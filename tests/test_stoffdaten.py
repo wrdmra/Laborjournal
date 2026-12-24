@@ -246,3 +246,13 @@ def test_name_aus_der_struktur_als_letztes(monkeypatch):
     with pytest.raises(ConnectionError):  # der geläufige Name aus dem Verzeichnis geht vor, also später noch einmal
         kern.hole_name(s, kern.namensfrage(s), ueberlastet)
     assert not kern.bilde_name(Stoff(smiles="C" * 71)) and not kern.bilde_name(Stoff(formula="KOH")) and len(aufrufe) == 1
+
+
+def test_nispo_benennt_ohne_nebenprozess(monkeypatch):
+    pytest.importorskip("nispo")
+    import subprocess
+
+    def nein(*a, **k):
+        raise AssertionError("Nebenprozess gestartet")
+    monkeypatch.setattr(subprocess, "Popen", nein)
+    assert kern.bilde_name(Stoff(smiles="CC(S)CC(S)c1ccccc1")) == "1-phenylbutane-1,3-dithiol"

@@ -15,7 +15,8 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 
 1. Links **Neues Projekt …** anlegen (z. B. „Praktikum X“). Über **+** am Projekt kommen Unterprojekte (z. B. „Versuch 1“)
    und Reaktionen hinein, beliebig tief. Verschieben durch Ziehen, Umbenennen und Löschen per Rechtsklick. Gespeichert
-   wird laufend von selbst.
+   wird laufend von selbst. Beim Start und über **Zuletzt bearbeitet** erscheinen die letzten 15 Reaktionen mit
+   Schema, ein Klick öffnet sie. Ein Klick auf ein Projekt schließt die offene Reaktion und zeigt die Reaktionen darin.
 2. In der Reaktion **+ Edukt**, **+ Reagenz**, **+ Produkt** … anklicken und Name, CAS-Nummer, PubChem-CID, SMILES oder
    Summenformel eingeben oder die Struktur zeichnen. Bei Namen und Nummern wird nur dieser Text an PubChem gesendet; kennt
    PubChem einen deutschen Namen wie „Essigsäure“ nicht, wird er bei Wikidata nachgeschlagen.

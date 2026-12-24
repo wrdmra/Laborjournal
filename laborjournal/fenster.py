@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswerten, auswertung, bericht, dcplatte, fotos, kern, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, auswerten, auswertung, bericht, dcplatte, fotos, kern, nummern, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -882,9 +882,9 @@ class Schema(QtWidgets.QWidget):
         self.renderer = QtSvg.QSvgRenderer(self)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
 
-    def zeige(self, e: Experiment) -> None:
+    def zeige(self, e: Experiment, nr: dict | None = None) -> None:
         try:
-            self.renderer.load(QtCore.QByteArray(e.schema().encode()))
+            self.renderer.load(QtCore.QByteArray(e.schema(nr).encode()))
         except ValueError:
             self.renderer.load(QtCore.QByteArray())
         self.setVisible(self.renderer.isValid())
@@ -910,13 +910,13 @@ class Schema(QtWidgets.QWidget):
                                                                  (self.height() - g.height()) / 2), g))
 
 
-def schemabild(e: Experiment, groesse: QtCore.QSize) -> QtGui.QPixmap:
+def schemabild(e: Experiment, groesse: QtCore.QSize, nr: dict | None = None) -> QtGui.QPixmap:
     """Kleines Schema, mittig; leer, solange noch Stoffe fehlen."""
     bild = QtGui.QPixmap(groesse * 2)  # doppelt so fein für hochauflösende Bildschirme
     bild.setDevicePixelRatio(2)
     bild.fill(Qt.GlobalColor.transparent)
     try:
-        r = QtSvg.QSvgRenderer(QtCore.QByteArray(e.schema().encode()))
+        r = QtSvg.QSvgRenderer(QtCore.QByteArray(e.schema(nr).encode()))
     except ValueError:  # noch keine Stoffe
         return bild
     g = QtCore.QSizeF(r.defaultSize())
@@ -942,18 +942,18 @@ class Uebersicht(QtWidgets.QListWidget):
         self._uhr = QtCore.QTimer(self, interval=0)
         self._uhr.timeout.connect(self._male)
 
-    def zeige(self, eintraege: list[tuple[Experiment, str]]) -> None:
+    def zeige(self, eintraege: list[tuple[Experiment, str, dict]]) -> None:
         self.clear()
         self._offen = []
         leer = QtGui.QPixmap(self.BILD)
         leer.fill(Qt.GlobalColor.transparent)
-        for e, text in eintraege:
-            stand = repr((e.rows, e.temperatur, e.zeit))  # ändert sich die Reaktion, wird neu gezeichnet
+        for e, text, nr in eintraege:
+            stand = repr((e.rows, e.temperatur, e.zeit, nr))  # ändert sich die Reaktion, wird neu gezeichnet
             alt = self._bilder.get(e.id)
             item = QtWidgets.QListWidgetItem(alt[1] if alt and alt[0] == stand else QtGui.QIcon(leer), text, self)
             item.setData(Qt.ItemDataRole.UserRole, e.id)
             if not alt or alt[0] != stand:
-                self._offen.append((item, e, stand))
+                self._offen.append((item, e, stand, nr))
         self._uhr.start()
         self._male()
 
@@ -961,8 +961,8 @@ class Uebersicht(QtWidgets.QListWidget):
         """In Häppchen, damit auch bei hunderten Treffern Tippen und Klicken sofort gehen."""
         ende = time.monotonic() + 0.05
         while self._offen and time.monotonic() < ende:
-            item, e, stand = self._offen.pop(0)
-            bild = schemabild(e, self.BILD)
+            item, e, stand, nr = self._offen.pop(0)
+            bild = schemabild(e, self.BILD, nr)
             icon = QtGui.QIcon(bild)
             icon.addPixmap(bild, QtGui.QIcon.Mode.Selected)  # sonst blau eingefärbt
             self._bilder[e.id] = stand, icon
@@ -1854,7 +1854,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.vergleich = vergleich.Vergleich()
         self.vergleich.zurueck.connect(self._zeige_uebersicht)
         self.vergleich.oeffnen.connect(self._oeffne)
-        self.syntheseseite = syntheseseite.Seite(schemabild, Auswahl)
+        self.syntheseseite = syntheseseite.Seite(self._schemabild, Auswahl)
         self.syntheseseite.zurueck.connect(self._zeige_uebersicht)
         self.syntheseseite.oeffnen.connect(self._oeffne)
         self.reihenseite = reihe.Seite()
@@ -2014,8 +2014,13 @@ class Hauptfenster(QtWidgets.QMainWindow):
         """Nummern der Reaktionen, die zu Text, Status und Struktur passen; dazu ``(genaues Molekül, Angabe zur Struktur)``."""
         j, begriff, status = self.journal, self.suche.text().strip().lower(), self.statusfilter.currentData()
         treffer = {}
+
+        def traegt(e: Experiment) -> bool:  # Stoffnummer nur genau: „3a“ soll nicht auch „13a“ finden
+            nr = nummern.von(j, e)
+            return any(nummern.nummer(nr, r).lower() == begriff for r in e.rows)
+
         for e in j.experimente.values():
-            if status and e.status != status or begriff and begriff not in " ".join(
+            if status and e.status != status or begriff and not traegt(e) and begriff not in " ".join(
                     (e.id, kern.anzeigename(e, ""), e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
                      *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)),
                      *(p.name for p in j.pfad(e.projekt)))).lower():
@@ -2126,7 +2131,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             ort = " / ".join(p.name for p in j.pfad(e.projekt))
             teile = (kern.anzeigename(e), " · ".join(filter(None, (e.id, e.status, suche.ausbeuten(e)))),
                      " · ".join(filter(None, (ort, f"geändert {zeiten[e.id]:%d.%m.%Y %H:%M}"))), passend[e.id][1])
-            eintraege.append((e, "\n".join(filter(None, teile))))
+            eintraege.append((e, "\n".join(filter(None, teile)), nummern.von(j, e)))
         self.uebersicht.zeige(eintraege)
         self.uebersicht.setVisible(bool(treffer))
         self.nichts.setVisible(not treffer)
@@ -2160,7 +2165,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._schliesse_und(self.projekt, lambda: self._zeige_vergleich(experimente))
 
     def _zeige_vergleich(self, experimente: list[Experiment]) -> None:
-        self.vergleich.zeige(experimente, [schemabild(e, vergleich.BILD) for e in experimente])
+        self.vergleich.zeige(experimente, [self._schemabild(e, vergleich.BILD) for e in experimente])
         self.kopftitel.setText(f"Vergleich von {len(experimente)} Ansätzen")
         self.start.setCurrentWidget(self.vergleich)
         self.klicksperre.starte()
@@ -2180,6 +2185,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zeige_weg(self, projekt: str, reaktion: Experiment | None) -> None:
         netz = syntheseweg.Netz(syntheseweg.baum(self.journal, projekt))
+        if weg := self.journal.pfad(projekt):
+            netz.namen = {k: n + (f" ({nr})" if (nr := weg[0].nummern.get(k)) else "") for k, n in netz.namen.items()}
         if reaktion:
             ziele = list(syntheseweg.stoffe(reaktion, kern.PRODUKT))
         else:
@@ -2229,7 +2236,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._schliesse_und(projekt, lambda: self._reihe_da(titel, experimente))
 
     def _reihe_da(self, titel: str, experimente: list[Experiment]) -> None:
-        self.reihenseite.zeige(titel, experimente)
+        self.reihenseite.zeige(titel, experimente, nummern.von_allen(self.journal, experimente))
         self.kopftitel.setText(f"Ergebnisse: {titel}")
         self.start.setCurrentWidget(self.reihenseite)
         self.klicksperre.starte()
@@ -2239,7 +2246,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if (ziel := self._zieldatei(f"{s.titel} Ergebnisse", "docx")) is None:
             return
         try:
-            bericht.schreibe(bericht.ergebnistabelle(s.titel, s.experimente), ziel)
+            bericht.schreibe(bericht.ergebnistabelle(s.titel, s.experimente, s.nummern), ziel)
         except OSError as err:
             melde(self, f"Die Tabelle wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}")
             return
@@ -2435,8 +2442,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _verschiebe(self, art: str, kennung: str, ziel: str) -> None:
         if art == "projekt":
             p = next(p for p in self.journal.projekte if p.id == kennung)
-            if not self.journal.verschiebe_projekt(p, ziel):
+            anders = nummern.verschiebe(self.journal, p, ziel)
+            if anders is None:
                 self.melde("Ein Projekt lässt sich nicht in sich selbst verschieben.")
+            elif anders:
+                self.melde("Stoffnummern bitte prüfen: Das Zielprojekt ist schon anders nummeriert. "
+                           f"Stoffe mit anderer Nummer als bisher: {anders}")
         else:
             e = self.journal.experimente[kennung]
             e.projekt = ziel
@@ -2444,6 +2455,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._zeige_liste()
         if self.e:
             self._zeige_info()
+            self._zeige_schema()  # im anderen Projekt gelten andere Stoffnummern
 
     def _neu_menue(self, p: kern.Projekt) -> QtWidgets.QMenu:
         m = QtWidgets.QMenu(self)
@@ -2470,6 +2482,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.addSeparator()
         m.addAction("Ergebnistabelle", lambda: self.zeige_ergebnisse(p))
         m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(p.id))
+        m.addAction("Stoffnummern …", lambda: self.stoffnummern(p))
         m.addAction("Umbenennen …", lambda: self._benenne_um(p))
         m.addAction("Löschen", lambda: self._loesche_projekt(p))
         m.addSeparator()
@@ -2477,6 +2490,28 @@ class Hauptfenster(QtWidgets.QMainWindow):
             m.addAction(f"Projektbericht als {text} …", lambda _=False, x=endung: self.exportiere(x, p))
         m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", p, experimentalteil=True))
         m.exec(self.liste.viewport().mapToGlobal(punkt))
+
+    # -------------------------------------------------------------- Stoffnummern
+    def stoffnummern(self, p: kern.Projekt) -> None:
+        if not self.speichere():
+            return
+        oben = self.journal.pfad(p.id)[0]  # nummeriert wird immer die ganze Arbeit
+        d = nummern.NummernDialog(self, self.journal, oben, strukturbild)
+        if not d.exec():
+            return
+        vorher, oben.nummern = oben.nummern, d.nummern
+        try:
+            self.journal.speichere_projekte()
+        except OSError as err:
+            oben.nummern = vorher
+            melde(self, f"Die Stoffnummern wurden nicht gespeichert:\n{err}")
+            return
+        self._zeige_liste()
+        if self.e:
+            self._zeige_schema()
+
+    def _schemabild(self, e: Experiment, groesse: QtCore.QSize) -> QtGui.QPixmap:
+        return schemabild(e, groesse, nummern.von(self.journal, e))
 
     def loesche(self) -> None:
         frage = QtWidgets.QMessageBox.question(self, "Reaktion löschen", f"„{kern.anzeigename(self.e, self.e.id)}“ mit allen Messdaten in "
@@ -2586,7 +2621,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zeige_schema(self) -> None:
         self.titel.setPlaceholderText(kern.vorschlag(self.e) or "Name des Experiments")  # grau: nur Vorschlag
-        self.schema.zeige(self.e)
+        self.schema.zeige(self.e, nummern.von(self.journal, self.e))
         self.auswerten.stoffe_geaendert()
         c = kern.konzentration(self.e.rows)
         self.konzentration.setText(f"Konzentration: {c[0]}" if c else "")
@@ -3038,14 +3073,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
                         b.append(("abschnitt", unter))
                         vorher = unter
                     if experimentalteil:
-                        b += bericht.experimentalteil(e, dateien, eigene)
+                        b += bericht.experimentalteil(e, dateien, eigene, nummern.von(j, e))
                     else:
                         bilder = []
                         if mit_spektren:
                             ordner = Path(tmp) / e.id
                             ordner.mkdir()
                             bilder = auswertung.spektrenbilder(dateien, e.analysen, ordner, eigene, ohne_bild)
-                        b += bericht.bloecke(e, dateien, eigene, bilder)
+                        b += bericht.bloecke(e, dateien, eigene, bilder, nummern.von(j, e))
                     hinweise += [f"{e.id}: {h}" for h in eigene]
                 bericht.schreibe(b, ziel)
         except OSError as err:
@@ -3065,7 +3100,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         # jedes Mal ein neuer Ordner: eine noch geöffnete Datei ließe sich unter Windows nicht ersetzen
         ziel = Path(tempfile.mkdtemp(prefix="ansatzzettel-")) / f"Ansatzzettel {self.e.id}.pdf"
         try:
-            bericht.schreibe(bericht.ansatzzettel(self.e), ziel)
+            bericht.schreibe(bericht.ansatzzettel(self.e, nummern.von(self.journal, self.e)), ziel)
         except OSError as err:
             melde(self, f"Der Ansatzzettel wurde nicht erstellt:\n{err}")
             return

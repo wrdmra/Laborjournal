@@ -8,11 +8,13 @@ import re
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
 from . import auswertung, dcplatte, kern, reihe, saeule, umsatz
+from .nummern import AUF, ZU, fett
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
 EMU_JE_PIXEL = 9525
@@ -44,8 +46,13 @@ def mmol(n):
     return "" if n is None else f"{ansatz.sig(n, 3, True)} mmol"
 
 
-def name(r):
-    return ansatz.label(r) + (f" ({kern.loesung(r)})" if r.conc is not None else "")
+def stoffname(nummern, r) -> str:
+    """Name mit fetter Stoffnummer in Klammern, falls eine vergeben ist."""
+    return ansatz.label(r) + (f" ({n})" if (n := fett(nummern, r)) else "")
+
+
+def name(r, nummern=None):
+    return stoffname(nummern, r) + (f" ({kern.loesung(r)})" if r.conc is not None else "")
 
 
 def literatur(e: kern.Experiment) -> str:
@@ -53,19 +60,19 @@ def literatur(e: kern.Experiment) -> str:
 
 
 def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None = None,
-            spektren: list[tuple[Path, str]] = ()) -> list[tuple]:
+            spektren: list[tuple[Path, str]] = (), nummern: dict | None = None) -> list[tuple]:
     """``("titel"|"abschnitt"|"produkt"|"kopf"|"text", Text)``, ``("seite",)``, ``("schema", SVG)``,
     ``("tabelle", Zeilen mit Kopfzeile, Breitenanteile)``, ``("bild", Pfad, Unterschrift[, Bildpunkte])`` und
     ``("platte", DC, Unterschrift)``.
     ``hinweise`` sammelt, was im Bericht fehlt."""
     res = kern.rechne(e.rows)
-    b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema", _schema(e))]
+    b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {zeitpunkt(e.angelegt)} · {e.status}"), ("schema", _schema(e, nummern))]
 
     def molmasse(m):
         return "" if m is None else f"{m:.2f}".replace(".", ",")
 
     paare = list(zip(e.rows, res.rows))
-    einsatz = [[r.role, name(r) + (f" – {r.herkunft}" if r.herkunft else ""), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True),
+    einsatz = [[r.role, name(r, nummern) + (f" – {r.herkunft}" if r.herkunft else ""), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True),
                 mmol(o.n), "" if o.eq is None else ansatz.eq_text(r, o.eq, True)]
                for r, o in paare if r.role != kern.PRODUKT]
     if einsatz:
@@ -74,13 +81,13 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
                (14, 34, 11, 10, 10, 11, 10))]
     if c := kern.konzentration(e.rows):
         b += [("text", f"Konzentration: {c[0]} ({c[1]})")]
-    produkte = [[name(r), molmasse(o.m), masse(o.theo_mass), masse(o.mass), mmol(o.n),
+    produkte = [[name(r, nummern), molmasse(o.m), masse(o.theo_mass), masse(o.mass), mmol(o.n),
                  "" if o.yield_pct is None else f"{o.yield_pct:.0f} %"] for r, o in paare if r.role == kern.PRODUKT]
     if produkte:
         b += [("kopf", "Produkte"),
               ("tabelle", [["Stoff", "M / (g/mol)", "Theoretisch", "Isoliert", "n", "Ausbeute"], *produkte],
                (30, 14, 14, 14, 14, 14))]
-        b += [("text", f"{name(r)}: {merkmale(r)}") for r in e.rows if r.role == kern.PRODUKT and merkmale(r)]
+        b += [("text", f"{name(r, nummern)}: {merkmale(r)}") for r in e.rows if r.role == kern.PRODUKT and merkmale(r)]
     if e.schritte:
         b += [("kopf", "Zeitschritte"),
               ("tabelle", [["Schritt", "Temperatur", "Start", "Ende", "Dauer (h:min:s)"],
@@ -119,16 +126,16 @@ def merkmale(r: kern.Stoff) -> str:
     return ", ".join(x for x in (r.aussehen, f"Smp. {r.schmelzpunkt}" if r.schmelzpunkt else "", r.herkunft) if x)
 
 
-def ansatzzettel(e: kern.Experiment) -> list[tuple]:
+def ansatzzettel(e: kern.Experiment, nummern: dict | None = None) -> list[tuple]:
     """Blatt für den Abzug: was einzuwiegen ist, mit Platz zum Eintragen und Abhaken; ``("linien",)`` füllt den Rest (nur PDF)."""
     def molmasse(m):
         return "" if m is None else f"{m:.2f}".replace(".", ",")
 
-    zeilen = [[name(r), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True), mmol(o.n),
+    zeilen = [[name(r, nummern), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True), mmol(o.n),
                "" if o.eq is None else ansatz.eq_text(r, o.eq, True), "", "□"]
               for r, o in zip(e.rows, kern.rechne(e.rows).rows) if r.role != kern.PRODUKT]
     datum = f"{datetime.fromisoformat(e.angelegt):%d.%m.%Y}"
-    b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {datum}"), ("schema", _schema(e)),
+    b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {datum}"), ("schema", _schema(e, nummern)),
                       ("text", f"Temperatur: {e.temperatur or '____________'}      Zeit: {e.zeit or '____________'}")]
     if zeilen:
         b.append(("tabelle", [["Stoff", "M / (g/mol)", "Masse", "Volumen", "n", "Äq.", "tatsächlich", "OK"], *zeilen],
@@ -138,10 +145,10 @@ def ansatzzettel(e: kern.Experiment) -> list[tuple]:
     return b + [("kopf", "Notizen"), ("linien",)]
 
 
-def ergebnistabelle(titel: str, experimente: list[kern.Experiment]) -> list[tuple]:
+def ergebnistabelle(titel: str, experimente: list[kern.Experiment], nummern: dict | None = None) -> list[tuple]:
     """Versuchsreihe für Word: Schema des ersten Ansatzes und die Tabelle der Bedingungen und Ergebnisse."""
-    kopf, zeilen = reihe.tabelle(experimente)
-    return [("titel", titel), ("schema", _schema(experimente[0])), ("tabelle", [kopf, *zeilen], (100 // len(kopf),) * len(kopf)),
+    kopf, zeilen = reihe.tabelle(experimente, nummern)
+    return [("titel", titel), ("schema", _schema(experimente[0], nummern)), ("tabelle", [kopf, *zeilen], (100 // len(kopf),) * len(kopf)),
             ("text", f"Schema: {experimente[0].id}. Aufgeführt sind nur Bedingungen, die sich unterscheiden.")]
 
 
@@ -165,14 +172,14 @@ def ausgelassen(e: kern.Experiment) -> str:
     return "" if any(r.role == kern.PRODUKT for r in e.rows) else "ohne Produkt"
 
 
-def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str]) -> list[tuple]:
+def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str], nummern: dict | None = None) -> list[tuple]:
     """Eine Reaktion wie in einer Arbeit: Produkt, Schema, Einsatz, Durchführung (unverändert), Ausbeute, Analytik, Literatur."""
     paare = list(zip(e.rows, kern.rechne(e.rows).rows))
     produkte = [(r, o) for r, o in paare if r.role == kern.PRODUKT]
-    b: list[tuple] = [("produkt", " und ".join(ansatz.label(r) for r, _ in produkte)), ("schema", _schema(e))]
+    b: list[tuple] = [("produkt", " und ".join(stoffname(nummern, r) for r, _ in produkte)), ("schema", _schema(e, nummern))]
 
     def mit(r, *angaben):
-        text = ", ".join(x for x in angaben if x)
+        text = ", ".join(x for x in (fett(nummern, r), *angaben) if x)  # „(3a, 330 mg, …)“
         return ansatz.label(r) + (f" ({text})" if text else "")
 
     def einsatz(r, o):
@@ -193,9 +200,9 @@ def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str
     for r, o in produkte:
         ausbeute = "" if o.mass is None else mit(r, masse(o.mass), mmol(o.n), "" if o.yield_pct is None else f"{o.yield_pct:.0f} %")
         if ausbeute or r.aussehen:
-            saetze.append(", ".join(x for x in (ausbeute or ansatz.label(r), r.aussehen) if x))
+            saetze.append(", ".join(x for x in (ausbeute or stoffname(nummern, r), r.aussehen) if x))
     saetze = [f"Ausbeute: {'; '.join(saetze)}"] if saetze else []
-    saetze += [(f"{ansatz.label(r)}: " if len(produkte) > 1 else "") + f"Smp. {r.schmelzpunkt}" for r, _ in produkte if r.schmelzpunkt]
+    saetze += [(f"{stoffname(nummern, r)}: " if len(produkte) > 1 else "") + f"Smp. {r.schmelzpunkt}" for r, _ in produkte if r.schmelzpunkt]
     if dc := next((d for d in reversed(e.dc) if d.rf.strip()), None):  # die letzte DC zeigt am ehesten das Produkt
         rf = dc.rf.strip()
         saetze.append((rf if rf.lower().startswith("rf") else f"Rf: {rf}" if ";" in rf else f"Rf = {rf}") + (f" ({dc.laufmittel})" if dc.laufmittel else ""))
@@ -208,10 +215,10 @@ def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str
 
 
 # ------------------------------------------------------------------ Schreiben
-def _schema(e: kern.Experiment) -> str:
+def _schema(e: kern.Experiment, nummern: dict | None = None) -> str:
     """Leer, solange weder Edukt noch Produkt da ist."""
     try:
-        return e.schema()
+        return e.schema(nummern)
     except ValueError:
         return ""
 
@@ -269,6 +276,32 @@ def schreibe_word(b: list[tuple], ziel: Path) -> None:
                     breite = min(5940000, bb * EMU_JE_PIXEL)
                     out.append(("img", png, "Reaktionsschema", breite, breite * h // bb))
         write_docx(Path(ziel), out)
+    _fette_nummern(Path(ziel))
+
+
+def _fette_nummern(ziel: Path) -> None:
+    """``write_docx`` kennt Fettdruck nur für ganze Absätze: die Läufe mit Stoffnummern nachträglich aufteilen."""
+    with ZipFile(ziel) as z:
+        teile = {n: z.read(n) for n in z.namelist()}
+    xml = teile["word/document.xml"].decode()
+    if AUF not in xml:
+        return
+
+    def teile_auf(m) -> str:
+        normal, text = m[1], m[2]
+        dick = normal if "<w:b/>" in normal else normal.replace("<w:sz", "<w:b/><w:sz")
+
+        def lauf(stil: str) -> str:
+            return f'</w:t></w:r><w:r><w:rPr>{stil}</w:rPr><w:t xml:space="preserve">'
+
+        text = text.replace(AUF, lauf(dick)).replace(ZU, lauf(normal))
+        return f'<w:r><w:rPr>{normal}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+    teile["word/document.xml"] = re.sub(r'<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr><w:t xml:space="preserve">([^<]*)</w:t></w:r>',
+                                        teile_auf, xml).encode()
+    with ZipFile(ziel, "w", ZIP_DEFLATED) as z:
+        for n, daten in teile.items():
+            z.writestr(n, daten)
 
 
 def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
@@ -296,7 +329,7 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
         return f"<img src='bild{bilder}' width='{int(b_px * k)}' height='{int(h_px * k)}'>"
 
     def text(t: str) -> str:
-        return html.escape(t).replace("\n", "<br>")
+        return html.escape(t).replace("\n", "<br>").replace(AUF, "<b>").replace(ZU, "</b>")
 
     with tempfile.TemporaryDirectory() as tmp:
         for art, *args in b:
@@ -424,4 +457,4 @@ def schreibe_markdown(b: list[tuple], ziel: Path) -> None:
             png = frei("schema")
             if _schema_png(args[0], png):
                 out.append(f"![Reaktionsschema](<{png.name}>)")
-    write_text(ziel, "\n\n".join(out) + "\n")
+    write_text(ziel, "\n\n".join(out).replace(AUF, "**").replace(ZU, "**") + "\n")

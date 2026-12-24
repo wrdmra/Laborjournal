@@ -118,6 +118,12 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Bilder → Eigene Aufnahmen). Der Knopf nennt, wie viele Fotos der letzten 24 Stunden noch nicht im Journal sind; Fotos
     anklicken und übernehmen kopiert sie in die offene Reaktion. Am iPhone unter Einstellungen → Kamera → Formate „Maximale
     Kompatibilität“ wählen, HEIC-Bilder lassen sich nicht anzeigen.
+29. **Stoffnummern …** (Rechtsklick auf ein Projekt): Edukte und Produkte der ganzen Arbeit (oberstes Projekt mit allen
+    Unterprojekten) bekommen Nummern wie 1, 2, 3a, S1 oder rac-4. **Automatisch nummerieren** füllt nur leere Felder, in
+    der Reihenfolge der Synthese; ein leeres Feld beim Speichern heißt keine Nummer. Gleiche Struktur ist gleicher Stoff,
+    auch unter anderem Namen (ohne Struktur zählen Formel und Name); wird die Struktur geändert, ist die Nummer neu zu
+    vergeben. Die Nummern stehen in Schemata und Berichten, die Suche findet eine genaue Nummer. Eine einzelne Reaktion in
+    einer anderen Arbeit übernimmt die dortigen Nummern; ein verschobenes Projekt nimmt seine Nummern mit, soweit frei.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -140,6 +146,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `nummern.py` Stoffnummern, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

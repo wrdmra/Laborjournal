@@ -25,21 +25,24 @@ def umbrich(text: str, breite: float, groesse: float) -> list[str]:
     return [z.strip() for z in zeilen]
 
 
-def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "") -> str:
-    """Edukte → Produkte, Reagenzien und Katalysatoren über, Lösungsmittel und Bedingungen unter dem Pfeil."""
+def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "", nummern: list[str] | None = None) -> str:
+    """Edukte → Produkte, Reagenzien und Katalysatoren über, Lösungsmittel und Bedingungen unter dem Pfeil.
+    ``nummern`` (je Zeile, leer = keine) stehen fett unter der Struktur, bei Stoffen am Pfeil in Klammern."""
     ueber, mittel, seiten = [], [], ([], [])
-    for r, o in zip(rows, res.rows):
+    for r, o, nr in zip(rows, res.rows, nummern or [""] * len(rows)):
+        name = ansatz.label(r) + (f" ({nr})" if nr else "")
         if r.role in (ansatz.REAGENZ, ansatz.KATALYSATOR):
             menge = f"({ansatz.eq_text(r, o.eq, True)})".replace(" ", "\u00a0") if o.eq is not None else ""
-            ueber += umbrich(f"{ansatz.label(r)} {menge}".strip(), PFEIL, FONT)
+            ueber += umbrich(f"{name} {menge}".strip(), PFEIL, FONT)
         elif r.role == ansatz.LOESUNGSMITTEL:
-            mittel.append(ansatz.label(r))
+            mittel.append(name)
         else:
             bild = _structure(r.smiles)
             b, h = (bild[1], bild[2]) if bild else (0, BOND)
             text = umbrich(ansatz.label(r), max(NAME, b), FONT - 1)
+            text += [nr] if nr else []
             platz = max(b, *(_width(t, FONT - 1) for t in text)) + 12
-            seiten[r.role == ansatz.PRODUKT].append((bild, b, h, text, f"{r.nu:g}" if r.nu not in (0, 1) else "", platz))
+            seiten[r.role == ansatz.PRODUKT].append((bild, b, h, text, f"{r.nu:g}" if r.nu not in (0, 1) else "", platz, bool(nr)))
     if not any(seiten):
         raise ValueError("Für das Schema braucht es mindestens ein Edukt oder Produkt.")
     unter = umbrich(", ".join(mittel), PFEIL, FONT) if mittel else []
@@ -54,7 +57,7 @@ def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "") ->
 
     def seite(stoffe) -> None:
         nonlocal x
-        for k, (bild, b, h, text, nu, platz) in enumerate(stoffe):
+        for k, (bild, b, h, text, nu, platz, fett) in enumerate(stoffe):
             if k:
                 teile.append(_text(x + 14, mitte + 6, "+", 22))
                 x += 28
@@ -64,7 +67,10 @@ def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "") ->
             if bild:
                 teile.append(f"<g transform='translate({x + (platz - b) / 2:.1f},{mitte - h / 2:.1f})'>{bild[0]}</g>")
             y = mitte + oben + ZEILE if bild else mitte + 5 - (len(text) - 1) * ZEILE / 2
-            teile.extend(_text(x + platz / 2, y + i * ZEILE, t, FONT - 1) for i, t in enumerate(text))
+            zeilen = [_text(x + platz / 2, y + i * ZEILE, t, FONT - 1) for i, t in enumerate(text)]
+            if fett:  # die letzte Zeile ist die Stoffnummer
+                zeilen[-1] = zeilen[-1].replace("<text ", "<text font-weight='bold' ")
+            teile.extend(zeilen)
             x += platz
 
     seite(seiten[0])

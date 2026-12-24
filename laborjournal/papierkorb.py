@@ -14,8 +14,9 @@ from PySide6 import QtCore, QtWidgets
 from peakwerk import ui
 from peakwerk.fileio import write_text
 
-from . import kern
+from . import bericht, kern, sprache
 from .kern import MARKE, NMR_AUSWERTUNG, Experiment, Journal
+from .sprache import t
 
 _MESSKORB = re.compile(r"(LJ-\d+)-Daten-(\d{8}-\d{6})-\d+")
 BILD = QtCore.QSize(520, 130)
@@ -81,7 +82,7 @@ def _reaktion(journal: Journal, x: Eintrag) -> tuple[Experiment, str]:
     e, hinweise = x.e, []
     if e.id in journal.experimente or (journal._basis / e.id).exists():
         e.id = journal.freie_nummer()
-        hinweise.append(f"Die Nummer {x.nummer} ist inzwischen vergeben, die Reaktion heißt jetzt {e.id}.")
+        hinweise.append(t("Die Nummer {alt} ist inzwischen vergeben, die Reaktion heißt jetzt {neu}.", alt=x.nummer, neu=e.id))
     os.rename(x.korb, journal._basis / e.id)
     journal.experimente[e.id] = e
     (journal._basis / e.id / MARKE).unlink(missing_ok=True)
@@ -89,7 +90,7 @@ def _reaktion(journal: Journal, x: Eintrag) -> tuple[Experiment, str]:
     if e.projekt and not journal.pfad(e.projekt) and "projekte.json" not in journal._beschaedigt:
         e.projekt = ""
         journal.speichere(e)
-        hinweise.append("Ihr Projekt gibt es nicht mehr, die Reaktion liegt jetzt ohne Projekt.")
+        hinweise.append(t("Ihr Projekt gibt es nicht mehr, die Reaktion liegt jetzt ohne Projekt."))
     return e, " ".join(hinweise)
 
 
@@ -141,12 +142,12 @@ def _messung(journal: Journal, x: Eintrag) -> tuple[Experiment, str]:
     daten.mkdir(exist_ok=True)
     ziel = kern.freier_name(daten, x.datei.name, x.datei.is_dir())
     if ziel.name != x.datei.name:
-        hinweise.append(f"„{x.datei.name}“ gibt es inzwischen wieder, die zurückgeholte Messung heißt „{ziel.name}“.")
+        hinweise.append(t("„{alt}“ gibt es inzwischen wieder, die zurückgeholte Messung heißt „{neu}“.", alt=x.datei.name, neu=ziel.name))
     os.rename(x.datei, ziel)
     try:
         _auswertung_zurueck(x.korb, daten.parent / "Auswertung", x.datei.name, ziel.name)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
-        hinweise.append(f"Die Auswertung ließ sich nicht übernehmen, sie liegt noch in {x.korb} ({err}).")
+        hinweise.append(t("Die Auswertung ließ sich nicht übernehmen, sie liegt noch in {ordner} ({fehler}).", ordner=x.korb, fehler=err))
     if x.bezeichnung:
         e.analysen[ziel.name] = x.bezeichnung
         journal.speichere(e)
@@ -161,30 +162,30 @@ class PapierkorbDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, journal: Journal, schema) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Papierkorb")
+        self.setWindowTitle(t("Papierkorb"))
         self.eintraege, self.schema = eintraege(journal), schema
         self.liste = QtWidgets.QListWidget()
         self.liste.setStyleSheet("QListWidget::item { padding: 6px; }")
         for x in self.eintraege:
-            wann = f"gelöscht am {x.zeit:%d.%m.%Y %H:%M}"
+            wann = t("gelöscht am {zeit}", zeit=bericht.zeitpunkt(x.zeit.isoformat()))
             if x.datei:
                 von = f"{kern.anzeigename(x.e)} ({x.nummer})" if x.e else x.nummer
                 titel = " – ".join(filter(None, (x.bezeichnung, x.datei.name)))
-                text = f"Messung: {titel}\naus {von} · {wann}"
+                text = t("Messung: {titel}\naus {von} · {wann}", titel=titel, von=von, wann=wann)
                 if not x.e:
-                    text += "\nZuerst die Reaktion zurückholen."
+                    text += "\n" + t("Zuerst die Reaktion zurückholen.")
             else:
-                text = f"{kern.anzeigename(x.e)}\nReaktion {x.nummer} · {wann}"
+                text = t("{name}\nReaktion {nr} · {wann}", name=kern.anzeigename(x.e), nr=x.nummer, wann=wann)
             self.liste.addItem(text)
         self.bild = QtWidgets.QLabel(alignment=QtCore.Qt.AlignmentFlag.AlignCenter, minimumSize=BILD)
         box = QtWidgets.QDialogButtonBox()
-        self.knopf = box.addButton("Zurückholen", box.ButtonRole.AcceptRole)
-        box.addButton("Schließen", box.ButtonRole.RejectRole)
+        self.knopf = box.addButton(t("Zurückholen"), box.ButtonRole.AcceptRole)
+        box.addButton(t("Schließen"), box.ButtonRole.RejectRole)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(ui.muted("Gelöschte Reaktionen und entfernte Messungen. Sie bleiben hier, bis du sie zurückholst."
-                               if self.eintraege else "Der Papierkorb ist leer."))
+        lay.addWidget(ui.muted(t("Gelöschte Reaktionen und entfernte Messungen. Sie bleiben hier, bis du sie zurückholst."
+                                 if self.eintraege else "Der Papierkorb ist leer.")))
         lay.addWidget(self.liste, 1)
         lay.addWidget(self.bild)
         lay.addWidget(box)

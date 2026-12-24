@@ -46,28 +46,21 @@ def ablegen(w, datei: Path) -> None:
     write_text(datei, json.dumps({**_lies(datei), SCHLUESSEL: [z for z in zeilen if z]}, ensure_ascii=False, indent=1))
 
 
-def _nmr_zeile(pfad: Path, eintrag: dict) -> str:
-    """Nur was ausgewertet wurde: 1H aus den Multipletts, andere Kerne aus den gepickten Peaks."""
+def lade_spektrum(pfad: Path, eintrag: dict):
+    """Das Spektrum zu einem gespeicherten NMR-Eintrag, so verarbeitet wie bei der Auswertung."""
     from peakwerk.nmr import core
 
-    mults = [core.Multiplet(**m) for m in eintrag["mults"]]
-    peaks = [core.Peak(*x) for x in eintrag["peaks"]]
-    if not (mults or peaks):
-        return ""
-    spec = (core.read_jcamp(pfad) if core.is_nmr_jcamp(pfad)
+    return (core.read_jcamp(pfad) if core.is_nmr_jcamp(pfad)
             else core.load(pfad, from_fid=eintrag["from_fid"], lb=eintrag.get("lb"), proc=eintrag.get("proc")))
-    if peaks and spec.nucleus != "1H":
-        return core.peak_report(spec, peaks)
-    return core.report(spec, mults) if mults else ""
 
 
-def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
-    """Zeilen für den Experimentalteil zu den Messdateien einer Reaktion, NMR zuerst (1H, 13C, weitere)."""
+def nmr_eintraege(dateien: list[Path], hinweise: list[str]) -> list[tuple[Path, str, dict]]:
+    """Gespeicherte 1D-NMR-Auswertungen der Reaktion als (Spektrum, Name der Messung, Eintrag)."""
     if not dateien:
         return []
     experiment = dateien[0].parents[1]  # …/LJ-001/Daten/<Messung>
     ablage, namen = experiment / "Auswertung", {p.name for p in dateien}
-    nmr, andere = [], []
+    out = []
     gemeinsam = ablage / NMR_AUSWERTUNG
     for datei in [gemeinsam] if gemeinsam.exists() else [ablage / f"{p.name}.aprog" for p in dateien]:
         if not datei.exists():
@@ -81,9 +74,37 @@ def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
                 rel = Path(x["path"]).relative_to(alt)
                 if len(rel.parts) < 2 or rel.parts[1] not in namen or not (experiment / rel).exists():
                     continue  # Messung wurde entfernt
-                if zeile := _nmr_zeile(experiment / rel, x):
-                    nmr.append(zeile)
+                out.append((experiment / rel, rel.parts[1], x))
         except Exception as err:  # noqa: BLE001 – eine kaputte Datei darf den Bericht nicht verhindern
+            hinweise.append(f"Eine NMR-Zeile fehlt, bitte das Spektrum einmal öffnen ({err}).")
+    return out
+
+
+def _nmr_zeile(pfad: Path, eintrag: dict) -> str:
+    """Nur was ausgewertet wurde: 1H aus den Multipletts, andere Kerne aus den gepickten Peaks."""
+    from peakwerk.nmr import core
+
+    mults = [core.Multiplet(**m) for m in eintrag["mults"]]
+    peaks = [core.Peak(*x) for x in eintrag["peaks"]]
+    if not (mults or peaks):
+        return ""
+    spec = lade_spektrum(pfad, eintrag)
+    if peaks and spec.nucleus != "1H":
+        return core.peak_report(spec, peaks)
+    return core.report(spec, mults) if mults else ""
+
+
+def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
+    """Zeilen für den Experimentalteil zu den Messdateien einer Reaktion, NMR zuerst (1H, 13C, weitere)."""
+    if not dateien:
+        return []
+    ablage = dateien[0].parents[1] / "Auswertung"
+    nmr, andere = [], []
+    for pfad, _, eintrag in nmr_eintraege(dateien, hinweise):
+        try:
+            if zeile := _nmr_zeile(pfad, eintrag):
+                nmr.append(zeile)
+        except Exception as err:  # noqa: BLE001
             hinweise.append(f"Eine NMR-Zeile fehlt, bitte das Spektrum einmal öffnen ({err}).")
     for p in dateien:
         datei = ablage / f"{p.name}.aprog"

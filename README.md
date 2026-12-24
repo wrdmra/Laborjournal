@@ -92,6 +92,18 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     „(2)“. Gibt es das Projekt nicht mehr, liegt die Reaktion ohne Projekt.
 22. Ohne eigenen Namen heißt eine Reaktion in den Listen und Berichten nach dem Produkt („Synthese von …“), sonst nach dem
     Edukt. Im Namensfeld steht das grau als Vorschlag; gespeichert wird nur, was du eintippst.
+23. **Umsatz aus NMR …** (unter der Analytik, sobald ein ¹H-Spektrum ausgewertet ist): je ein Signal von Edukt und
+    Produkt wählen und die Zahl der H angeben. Umsatz = (P/nP) / (P/nP + E/nE); das gilt für 1:1-Umsetzungen ohne
+    Nebenprodukte. Mit internem Standard (Menge in mmol) kommt die **NMR-Ausbeute** dazu; sie ist keine isolierte
+    Ausbeute. Das Ergebnis steht bei der Reaktion und im Bericht unter „Analytik“.
+24. **Passt zum Produkt?** (unter der Analytik) vergleicht die gespeicherten Auswertungen – ¹H-Integrale, ¹³C-Signale
+    (zusammen mit IR), IR-Gruppen und HRMS (m/z mit mindestens drei Nachkommastellen) – mit der Struktur des Produkts:
+    **Passt**, **Hinweis** oder **Widerspruch**. Das ist ein Hinweis, kein Beweis, und steht nicht im Bericht.
+25. **Syntheseweg …** (Rechtsklick auf ein Projekt oder eine Reaktion): Ist das Produkt einer Reaktion Edukt einer anderen
+    im selben obersten Projekt (gleiche Struktur, der Name zählt nicht), stehen die Stufen untereinander mit Schema,
+    Ausbeute und **Gesamtausbeute** (Produkt der Stufenausbeuten; fehlt eine, wird sie genannt). Bei mehreren Ansätzen
+    einer Stufe zählt zunächst der mit der besten Ausbeute, der nicht fehlgeschlagen ist; die Wahl lässt sich ändern und
+    wird nicht gespeichert. Bei verzweigten Wegen zählt die längste lineare Folge. Ein Klick öffnet die Reaktion.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -114,6 +126,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

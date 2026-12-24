@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, update, vergleich
+from . import __version__, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1803,6 +1803,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.rein_teil)
         lay.addWidget(abschnitt("Analytik"))
         lay.addWidget(self.analytik)
+        self.auswerten = auswerten.Auswerten()
+        lay.addWidget(self.auswerten)
         self._ziel_dc, self._ziel_zeit, self._ziel_rein = ziele["DC"], ziele["Zeitschritte"], ziele["Aufreinigung"]
         self._zeitschritt_offen = False
         lay.addStretch(1)
@@ -1831,10 +1833,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.vergleich = vergleich.Vergleich()
         self.vergleich.zurueck.connect(self._zeige_uebersicht)
         self.vergleich.oeffnen.connect(self._oeffne)
+        self.syntheseseite = syntheseseite.Seite(schemabild, Auswahl)
+        self.syntheseseite.zurueck.connect(self._zeige_uebersicht)
+        self.syntheseseite.oeffnen.connect(self._oeffne)
         self.start = QtWidgets.QStackedWidget()
         self.start.addWidget(leer)
         self.start.addWidget(uebersicht_seite)
         self.start.addWidget(self.vergleich)
+        self.start.addWidget(self.syntheseseite)
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(self.start)
         self.seiten.addWidget(seite)
@@ -1889,6 +1895,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.aufreinigung.geaendert.connect(self._geaendert)
         self.protokoll.uhr.timeout.connect(self._klingle)
         self.literatur.geaendert.connect(self._geaendert)
+        self.auswerten.geaendert.connect(self._geaendert)
         self.literatur.hinzu.connect(self._neue_literatur)
         self.fetch = fetch_text
         self._gefragt: set[str] = set()  # Namensfragen, die laufen oder ohne Ergebnis blieben
@@ -2127,6 +2134,31 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         self.vergleiche([e, *sorted(andere, key=self.journal.geaendert, reverse=True)])
 
+    # -------------------------------------------------------------- Syntheseweg
+    def zeige_syntheseweg(self, projekt: str, reaktion: Experiment | None = None) -> None:
+        """Zur Reaktion der Weg bis zu ihrem Produkt, zum Projekt der bis zum Endprodukt."""
+        self._zu_projekt(projekt)  # erst schließen, wie beim Vergleich
+        if self.e is None:
+            self.liste.blockSignals(True)  # bliebe die Reaktion markiert, ließe sie sich nicht wieder anklicken
+            self.liste.setCurrentItem(None)
+            self.liste.blockSignals(False)
+            QtCore.QTimer.singleShot(0, self, lambda: self._zeige_weg(projekt, reaktion))
+
+    def _zeige_weg(self, projekt: str, reaktion: Experiment | None) -> None:
+        netz = syntheseweg.Netz(syntheseweg.baum(self.journal, projekt))
+        if reaktion:
+            ziele = list(syntheseweg.stoffe(reaktion, kern.PRODUKT))
+        else:
+            ids = {p.id for p in self.journal.projekte if any(q.id == projekt for q in self.journal.pfad(p.id))}
+            ziele = netz.ziele([e for e in self.journal.experimente.values() if e.projekt in ids])
+        if not ziele:
+            self.melde("Für den Syntheseweg braucht es ein Produkt mit Struktur.")
+            return
+        self.syntheseseite.zeige(netz, ziele)
+        self.kopftitel.setText(" / ".join(["Syntheseweg", *(p.name for p in self.journal.pfad(projekt))]))
+        self.start.setCurrentWidget(self.syntheseseite)
+        self.klicksperre.starte()
+
     def _uebersichtmenue(self, punkt) -> None:
         item = self.uebersicht.itemAt(punkt)
         if item is None:
@@ -2223,7 +2255,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.suche.selectAll()
 
     def zurueck(self) -> None:
-        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich → Übersicht."""
+        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg → Übersicht."""
         self.setFocus()
         if self.seiten.currentWidget() is self.messung:
             self._zur_reaktion()
@@ -2235,7 +2267,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 self.liste.setCurrentItem(item)
             else:
                 self.zeige_letzte()
-        elif self.start.currentWidget() is self.vergleich:
+        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite):
             self._zeige_uebersicht()
 
     def keyPressEvent(self, ev) -> None:
@@ -2337,6 +2369,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             m = QtWidgets.QMenu(self)
             m.addAction("Duplizieren …", lambda: self.dupliziere(self.journal.experimente[nummer]))
             m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
+            x = self.journal.experimente[nummer]
+            m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(x.projekt, x))
             m.exec(self.liste.viewport().mapToGlobal(punkt))
             return
         kennung = item.data(0, self.liste.PROJEKT) if item else None
@@ -2345,6 +2379,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         p = next(p for p in self.journal.projekte if p.id == kennung)
         m = self._neu_menue(p)
         m.addSeparator()
+        m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(p.id))
         m.addAction("Umbenennen …", lambda: self._benenne_um(p))
         m.addAction("Löschen", lambda: self._loesche_projekt(p))
         m.addSeparator()
@@ -2462,6 +2497,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _zeige_schema(self) -> None:
         self.titel.setPlaceholderText(kern.vorschlag(self.e) or "Name des Experiments")  # grau: nur Vorschlag
         self.schema.zeige(self.e)
+        self.auswerten.stoffe_geaendert()
         c = kern.konzentration(self.e.rows)
         self.konzentration.setText(f"Konzentration: {c[0]}" if c else "")
         self.konzentration.setToolTip(f"{c[1]}\nGezählt werden Lösungsmittel und Lösungen, nicht reine flüssige Stoffe." if c else "")
@@ -2643,6 +2679,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 item.setData(Qt.ItemDataRole.UserRole, p)
                 item.setToolTip(f"{titel} – Klick zeigt das Foto groß")
         self.analytik.passe_an()
+        self.auswerten.zeige(self.e, dateien)
 
     def fuege_bild_ein(self) -> None:
         bild = QtWidgets.QApplication.clipboard().image()
@@ -2721,6 +2758,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.messung.schliesse()
             self.seiten.setCurrentIndex(1)
+            self.auswerten.zeige(self.e, self.journal.dateien(self.e))  # eben ausgewertet
 
     # -------------------------------------------------------------- Wecker
     def _klingle(self) -> None:

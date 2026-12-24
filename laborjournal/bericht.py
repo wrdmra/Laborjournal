@@ -12,7 +12,7 @@ from pathlib import Path
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
-from . import auswertung, dcplatte, kern
+from . import auswertung, dcplatte, kern, umsatz
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
 EMU_JE_PIXEL = 9525
@@ -96,12 +96,15 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
               ("tabelle", [["Art", "Angaben", "Bemerkung"], *([a.art, a.angaben(), a.bemerkung] for a in e.aufreinigungen)], (24, 44, 32))]
     if e.text.strip():
         b += [("kopf", "Durchführung"), ("text", e.text.strip())]
+    if dateien or e.nmr_umsatz:
+        b += [("kopf", "Analytik")]
     if dateien:
-        b += [("kopf", "Analytik"),
-              ("tabelle", [["Messung", "Datei"], *([e.analysen.get(p.name, ""), p.name] for p in dateien)], (50, 50))]
+        b += [("tabelle", [["Messung", "Datei"], *([e.analysen.get(p.name, ""), p.name] for p in dateien)], (50, 50))]
         b += [("text", z) for z in auswertung.zeilen(dateien, [] if hinweise is None else hinweise)]
         b += [("bild", p, e.analysen.get(p.name) or p.stem) for p in dateien if p.suffix.lower() in BILDER]
         b += [("bild", p, titel, 2000) for p, titel in spektren]
+    if e.nmr_umsatz:
+        b.append(("text", umsatz.text(e.nmr_umsatz)))
     if e.literatur:
         b += [("kopf", "Literatur"), ("text", literatur(e))]
     return b

@@ -405,6 +405,26 @@ def _bekannt(cls, d: dict) -> dict:
 
 
 @dataclass
+class NmrUmsatz:
+    """Umsatz (und mit internem Standard die NMR-Ausbeute) samt den gewählten Signalen; Integrale relativ zueinander."""
+    spektrum: str = ""
+    edukt: str = ""  # z. B. „δ 4,68 (s)“
+    edukt_integral: float = 0.0
+    edukt_h: int = 0
+    produkt: str = ""
+    produkt_integral: float = 0.0
+    produkt_h: int = 0
+    umsatz: float = 0.0  # %
+    standard: str = ""  # leer = ohne internen Standard
+    standard_integral: float = 0.0
+    standard_h: int = 0
+    standard_mmol: float = 0.0
+    theo_mmol: float = 0.0  # theoretische Stoffmenge des Produkts beim Berechnen
+    produktname: str = ""
+    ausbeute: float | None = None  # NMR-Ausbeute in %, nie die isolierte
+
+
+@dataclass
 class Experiment:
     id: str
     name: str = ""
@@ -421,6 +441,7 @@ class Experiment:
     dc: list[DC] = field(default_factory=list)
     sicherheit: str = ""  # nicht mehr angezeigt; bleibt, damit alte Einträge nicht verloren gehen
     aufreinigungen: list[Aufreinigung] = field(default_factory=list)
+    nmr_umsatz: NmrUmsatz | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "Experiment":
@@ -430,6 +451,8 @@ class Experiment:
         e.literatur = [Literatur(**_bekannt(Literatur, x)) for x in e.literatur]
         e.dc = [DC(**_bekannt(DC, x)) for x in e.dc]
         e.aufreinigungen = [Aufreinigung(**_bekannt(Aufreinigung, x)) for x in e.aufreinigungen]
+        if e.nmr_umsatz is not None:
+            e.nmr_umsatz = NmrUmsatz(**_bekannt(NmrUmsatz, e.nmr_umsatz))
         return e
 
     def schema(self) -> str:

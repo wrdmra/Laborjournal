@@ -8,6 +8,7 @@ from peakwerk import ansatz
 from peakwerk.ansatz import BOND, FONT, _structure, _text
 
 from . import sprache
+from .sprache import t
 
 NAME, PFEIL = 190, 260  # Zielbreiten für Namen unter Strukturen und Text am Pfeil
 ZEILE = FONT + 5
@@ -15,6 +16,12 @@ ZEILE = FONT + 5
 
 def _width(text: str, groesse: float = FONT) -> float:
     return 0.53 * groesse * len(text)  # shortcut: geschätzt für Arial, echte Schriftmaße erst, wenn sich Texte überlappen
+
+
+def eq_text(row, eq: float) -> str:
+    """Wie ``ansatz.eq_text``, im Englischen aber „equiv“ wie in ACS-Arbeiten."""
+    text = ansatz.eq_text(row, eq, sprache.deutsch())
+    return f"{text[:-3]} equiv" if not sprache.deutsch() and text.endswith(" eq") else text
 
 
 def umbrich(text: str, breite: float, groesse: float) -> list[str]:
@@ -34,7 +41,7 @@ def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "", nu
     for r, o, nr in zip(rows, res.rows, nummern or [""] * len(rows)):
         name = sprache.label(r) + (f" ({nr})" if nr else "")
         if r.role in (ansatz.REAGENZ, ansatz.KATALYSATOR):
-            menge = f"({ansatz.eq_text(r, o.eq, sprache.deutsch())})".replace(" ", "\u00a0") if o.eq is not None else ""
+            menge = f"({eq_text(r, o.eq)})".replace(" ", "\u00a0") if o.eq is not None else ""
             ueber += umbrich(f"{name} {menge}".strip(), PFEIL, FONT)
         elif r.role == ansatz.LOESUNGSMITTEL:
             mittel.append(name)
@@ -46,9 +53,12 @@ def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "", nu
             platz = max(b, *(_width(t, FONT - 1) for t in text)) + 12
             seiten[r.role == ansatz.PRODUKT].append((bild, b, h, text, f"{r.nu:g}" if r.nu not in (0, 1) else "", platz, bool(nr)))
     if not any(seiten):
-        raise ValueError("Für das Schema braucht es mindestens ein Edukt oder Produkt.")
+        raise ValueError(t("Für das Schema braucht es mindestens ein Edukt oder Produkt."))
     unter = umbrich(", ".join(mittel), PFEIL, FONT) if mittel else []
-    unter += [t] if (t := ", ".join(x for x in (temperatur.strip(), zeit.strip()) if x)) else []
+    bedingungen = ", ".join(x for x in (temperatur.strip(), zeit.strip()) if x)
+    if not sprache.deutsch():
+        bedingungen = re.sub(r"(?<=\d),(?=\d)", ".", bedingungen)
+    unter += [bedingungen] if bedingungen else []
 
     alle = seiten[0] + seiten[1]
     oben = max(BOND, *(s[2] for s in alle)) / 2

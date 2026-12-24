@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, auswerten, auswertung, bericht, dcplatte, kern, papierkorb, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, auswerten, auswertung, bericht, dcplatte, fotos, kern, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1190,6 +1190,7 @@ class AufreinigungListe(QtWidgets.QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.eintraege: list[kern.Aufreinigung] = []
+        self.dc = lambda: []  # DC-Einträge der offenen Reaktion, setzt das Hauptfenster
         self.karten: list[QtWidgets.QWidget] = []
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1243,6 +1244,9 @@ class AufreinigungListe(QtWidgets.QWidget):
         bemerkung.textChanged.connect(lambda text: self._eingabe(a, "bemerkung", text))
         unten, rest = QtWidgets.QLabel(), QtWidgets.QLabel(objectName="muted", wordWrap=True)
 
+        plan = ui.button("Säule …", lambda: self._saeule(a), "Größe der Säule vorschlagen lassen und Fraktionen eintragen")
+        stand = QtWidgets.QLabel(objectName="muted", wordWrap=True)
+
         def passe_an() -> None:
             sichtbar = dict(kern.AUFREINIGUNGEN.get(a.art, ()))
             for name, (titel, eingabe) in felder.items():
@@ -1250,11 +1254,17 @@ class AufreinigungListe(QtWidgets.QWidget):
                 eingabe.setAccessibleName(sichtbar.get(name, ""))
                 titel.setVisible(name in sichtbar)
                 eingabe.setVisible(name in sichtbar)
-            saeule = "kieselgel" in sichtbar
-            unten.setText("Fraktionen / Bemerkung" if saeule else "Bemerkung")
+            ist_saeule = a.art == kern.SAEULE
+            plan.setVisible(ist_saeule)
+            text = " · ".join(filter(None, (a.saeule(), *(" ".join(filter(None, f)) for f in a.fraktionen), saeule.bilanz(a))))
+            stand.setText(text)
+            stand.setVisible(ist_saeule and bool(text))
+            unten.setText("Fraktionen / Bemerkung" if ist_saeule else "Bemerkung")
             bemerkung.setAccessibleName(unten.text())
-            bemerkung.setPlaceholderText("z. B. Produkt in Fraktion 12–20" if saeule else "")
+            bemerkung.setPlaceholderText("z. B. Produkt in Fraktion 12–20" if ist_saeule else "")
             weg = [f"{ANGABEN[name][0]} „{getattr(a, name)}“" for name in felder if name not in sichtbar and getattr(a, name)]
+            if not ist_saeule and text:
+                weg.append(f"Säule „{text}“")
             rest.setText(f"Bei dieser Art ausgeblendet, aber noch gespeichert: {', '.join(weg)}")
             rest.setVisible(bool(weg))
 
@@ -1267,11 +1277,19 @@ class AufreinigungListe(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(karte)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(oben)
-        zwei = zeile(unten, bemerkung, ui.button("Entfernen", lambda: self._entferne(a)))
+        zwei = zeile(unten, bemerkung, plan, ui.button("Entfernen", lambda: self._entferne(a)))
         lay.addLayout(zwei)
+        lay.addWidget(stand)
         lay.addWidget(rest)
         passe_an()
         return karte
+
+    def _saeule(self, a: kern.Aufreinigung) -> None:
+        dialog = saeule.SaeuleDialog(self, a, self.dc())
+        dialog.geaendert.connect(self.geaendert)
+        dialog.exec()
+        dialog.deleteLater()
+        QtCore.QTimer.singleShot(0, self, self.zeige)  # erst nach dem Klick: die Karte samt Knopf entsteht neu
 
     def _eingabe(self, a: kern.Aufreinigung, name: str, text: str) -> None:
         setattr(a, name, text.strip())
@@ -1365,6 +1383,7 @@ class Textbausteine(QtWidgets.QPushButton):
 class Analytik(QtWidgets.QWidget):
     abgelegt = QtCore.Signal(list)
     einfuegen = QtCore.Signal()
+    handy = QtCore.Signal()
     KLEIN = QtCore.QSize(170, 128)
 
     def __init__(self) -> None:
@@ -1384,9 +1403,11 @@ class Analytik(QtWidgets.QWidget):
                                             gridSize=self.KLEIN + QtCore.QSize(14, 34), movement=QtWidgets.QListView.Movement.Static,
                                             resizeMode=QtWidgets.QListView.ResizeMode.Adjust, verticalScrollBarPolicy=Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.bilder.setAcceptDrops(False)
+        self.handyfotos = ui.button("Handyfotos …", self.handy.emit, "Neue Fotos aus einem Cloud-Ordner übernehmen, in den dein Handy hochlädt")
         knoepfe = zeile(ui.button("Datei hinzufügen …", self._dateien),
                         ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"),
-                        ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"))
+                        ui.button("Bild einfügen", self.einfuegen.emit, "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage"),
+                        self.handyfotos)
         knoepfe.addWidget(ui.muted("oder Dateien hierher ziehen (sie werden ins Journal kopiert)"), 1)
         lay.addLayout(knoepfe)
         lay.addWidget(self.tabelle)
@@ -1836,11 +1857,16 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.syntheseseite = syntheseseite.Seite(schemabild, Auswahl)
         self.syntheseseite.zurueck.connect(self._zeige_uebersicht)
         self.syntheseseite.oeffnen.connect(self._oeffne)
+        self.reihenseite = reihe.Seite()
+        self.reihenseite.zurueck.connect(self._zeige_uebersicht)
+        self.reihenseite.oeffnen.connect(self._oeffne)
+        self.reihenseite.word.connect(self._reihe_als_word)
         self.start = QtWidgets.QStackedWidget()
         self.start.addWidget(leer)
         self.start.addWidget(uebersicht_seite)
         self.start.addWidget(self.vergleich)
         self.start.addWidget(self.syntheseseite)
+        self.start.addWidget(self.reihenseite)
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(self.start)
         self.seiten.addWidget(seite)
@@ -1886,6 +1912,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.tabelle.itemChanged.connect(self._bezeichnung)
         self.analytik.abgelegt.connect(self.haenge_an)
         self.analytik.einfuegen.connect(self.fuege_bild_ein)
+        self.analytik.handy.connect(self.zeige_handyfotos)
         self.text.bild.connect(self.fuege_bild_ein)
         self.text.dateien.connect(self.haenge_an)
         self.bausteine.meldung.connect(self.melde)
@@ -1893,6 +1920,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.dc.geaendert.connect(self._geaendert)
         self.dc.fotos = lambda: [p for p in self.journal.dateien(self.e) if p.suffix.lower() in bericht.BILDER]
         self.aufreinigung.geaendert.connect(self._geaendert)
+        self.aufreinigung.dc = lambda: self.e.dc
         self.protokoll.uhr.timeout.connect(self._klingle)
         self.literatur.geaendert.connect(self._geaendert)
         self.auswerten.geaendert.connect(self._geaendert)
@@ -1903,6 +1931,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._pubchem_pause = 0.0
         self.tabelle.neu.connect(self._neuer_stoff)
         self.tabelle.stoff_geaendert.connect(self._merke_stoff)
+        self._fotosuche = self._fotosuche_nochmal = False
+        self.fotouhr = QtCore.QTimer(self, interval=60_000)
+        self.fotouhr.timeout.connect(self._suche_fotos)
+        self.fotouhr.start()
         self.backupuhr = QtCore.QTimer(self, interval=3_600_000)
         self.backupuhr.timeout.connect(self.backup_wenn_faellig)
         self.backupuhr.start()
@@ -1922,7 +1954,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         duplizieren = kuerzel("Duplizieren …", "Ctrl+D", lambda: (self.setFocus(), self.dupliziere(self.e)))
         kuerzel("Zurück", "Alt+Left", self.zurueck)
         m.addSeparator()
-        self.braucht_e = [duplizieren, kuerzel("Ansatzzettel drucken …", "Ctrl+P", self.drucke_zettel),
+        self.braucht_e = [duplizieren, m.addAction("Versuchsreihe anlegen …", lambda: self.neue_reihe(self.e)), kuerzel("Ansatzzettel drucken …", "Ctrl+P", self.drucke_zettel),
                           m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
                           m.addAction("Bericht als PDF …", lambda: self.exportiere("pdf")),
                           m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
@@ -2114,11 +2146,18 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.vergleichen_knopf.setVisible(n > 1)
         self.aufheben_knopf.setVisible(n > 0)
 
-    def vergleiche(self, experimente: list[Experiment]) -> None:
-        self._zu_projekt(self.projekt)  # erst schließen: auf der Vergleichsseite lässt sich nichts ändern
+    def _schliesse_und(self, projekt: str, dann) -> None:
+        """Reaktion schließen (auf den Leseseiten lässt sich nichts ändern), danach die Seite zeigen."""
+        self._zu_projekt(projekt)
         if self.e is None:
+            self.liste.blockSignals(True)  # bliebe die Reaktion markiert, ließe sie sich nicht wieder anklicken
+            self.liste.setCurrentItem(None)
+            self.liste.blockSignals(False)
             # nach einem eventuell vorgemerkten Neuaufbau der Liste, der sonst zur Übersicht zurückspränge
-            QtCore.QTimer.singleShot(0, self, lambda: self._zeige_vergleich(experimente))
+            QtCore.QTimer.singleShot(0, self, dann)
+
+    def vergleiche(self, experimente: list[Experiment]) -> None:
+        self._schliesse_und(self.projekt, lambda: self._zeige_vergleich(experimente))
 
     def _zeige_vergleich(self, experimente: list[Experiment]) -> None:
         self.vergleich.zeige(experimente, [schemabild(e, vergleich.BILD) for e in experimente])
@@ -2137,12 +2176,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     # -------------------------------------------------------------- Syntheseweg
     def zeige_syntheseweg(self, projekt: str, reaktion: Experiment | None = None) -> None:
         """Zur Reaktion der Weg bis zu ihrem Produkt, zum Projekt der bis zum Endprodukt."""
-        self._zu_projekt(projekt)  # erst schließen, wie beim Vergleich
-        if self.e is None:
-            self.liste.blockSignals(True)  # bliebe die Reaktion markiert, ließe sie sich nicht wieder anklicken
-            self.liste.setCurrentItem(None)
-            self.liste.blockSignals(False)
-            QtCore.QTimer.singleShot(0, self, lambda: self._zeige_weg(projekt, reaktion))
+        self._schliesse_und(projekt, lambda: self._zeige_weg(projekt, reaktion))
 
     def _zeige_weg(self, projekt: str, reaktion: Experiment | None) -> None:
         netz = syntheseweg.Netz(syntheseweg.baum(self.journal, projekt))
@@ -2159,6 +2193,58 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.start.setCurrentWidget(self.syntheseseite)
         self.klicksperre.starte()
 
+    # -------------------------------------------------------------- Versuchsreihe
+    def neue_reihe(self, e: Experiment) -> None:
+        def waehle(rolle: str) -> Stoff | None:
+            d = NeuDialog(dialog, rolle, self.journal.loesungsmittel() if rolle == kern.LOESUNGSMITTEL else self.journal.molekuele)
+            d.setWindowTitle(f"{rolle} wählen")
+            if not d.exec():
+                return None
+            self._merke_stoff(d.stoff)
+            return d.stoff
+
+        if not self.speichere():
+            return
+        dialog = reihe.ReiheDialog(self, e, waehle)
+        if not dialog.exec() or not self.speichere():
+            return
+        p = kern.Projekt(dialog.name.text().strip() or "Versuchsreihe", e.projekt)
+        try:
+            self.journal.projekte.append(p)
+            self.journal.speichere_projekte()
+            for x in dialog.ergebnis():
+                self.journal.dupliziere(x, p.id, True)
+        except OSError as err:
+            melde(self, f"Die Versuchsreihe wurde nicht vollständig angelegt:\n{err}")
+        self._zeige_neu(p.id)
+        self.zeige_ergebnisse(p)
+
+    def zeige_ergebnisse(self, p: kern.Projekt) -> None:
+        self._zeige_reihe(p.id, p.name, [e for _, e in bericht.reihenfolge(self.journal, p, _natuerlich)])
+
+    def _zeige_reihe(self, projekt: str, titel: str, experimente: list[Experiment]) -> None:
+        if not experimente:
+            self.melde("In diesem Projekt gibt es noch keine Reaktion.")
+            return
+        self._schliesse_und(projekt, lambda: self._reihe_da(titel, experimente))
+
+    def _reihe_da(self, titel: str, experimente: list[Experiment]) -> None:
+        self.reihenseite.zeige(titel, experimente)
+        self.kopftitel.setText(f"Ergebnisse: {titel}")
+        self.start.setCurrentWidget(self.reihenseite)
+        self.klicksperre.starte()
+
+    def _reihe_als_word(self) -> None:
+        s = self.reihenseite
+        if (ziel := self._zieldatei(f"{s.titel} Ergebnisse", "docx")) is None:
+            return
+        try:
+            bericht.schreibe(bericht.ergebnistabelle(s.titel, s.experimente), ziel)
+        except OSError as err:
+            melde(self, f"Die Tabelle wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}")
+            return
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
+
     def _uebersichtmenue(self, punkt) -> None:
         item = self.uebersicht.itemAt(punkt)
         if item is None:
@@ -2167,6 +2253,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m = QtWidgets.QMenu(self)
         if len(markierte) > 1:
             m.addAction(f"{len(markierte)} markierte vergleichen", lambda: self.vergleiche(markierte))
+            m.addAction(f"{len(markierte)} markierte als Ergebnistabelle",
+                        lambda: self._zeige_reihe(self.projekt, "Auswahl", sorted(markierte, key=lambda x: (len(x.id), x.id))))
         m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(e))
         m.exec(self.uebersicht.viewport().mapToGlobal(punkt))
 
@@ -2255,7 +2343,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.suche.selectAll()
 
     def zurueck(self) -> None:
-        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg → Übersicht."""
+        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg, Ergebnistabelle → Übersicht."""
         self.setFocus()
         if self.seiten.currentWidget() is self.messung:
             self._zur_reaktion()
@@ -2267,7 +2355,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 self.liste.setCurrentItem(item)
             else:
                 self.zeige_letzte()
-        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite):
+        elif self.start.currentWidget() in (self.vergleich, self.syntheseseite, self.reihenseite):
             self._zeige_uebersicht()
 
     def keyPressEvent(self, ev) -> None:
@@ -2368,6 +2456,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if item and (nummer := item.data(0, self.liste.EXPERIMENT)):
             m = QtWidgets.QMenu(self)
             m.addAction("Duplizieren …", lambda: self.dupliziere(self.journal.experimente[nummer]))
+            m.addAction("Versuchsreihe anlegen …", lambda: self.neue_reihe(self.journal.experimente[nummer]))
             m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
             x = self.journal.experimente[nummer]
             m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(x.projekt, x))
@@ -2379,6 +2468,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         p = next(p for p in self.journal.projekte if p.id == kennung)
         m = self._neu_menue(p)
         m.addSeparator()
+        m.addAction("Ergebnistabelle", lambda: self.zeige_ergebnisse(p))
         m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(p.id))
         m.addAction("Umbenennen …", lambda: self._benenne_um(p))
         m.addAction("Löschen", lambda: self._loesche_projekt(p))
@@ -2680,6 +2770,62 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 item.setToolTip(f"{titel} – Klick zeigt das Foto groß")
         self.analytik.passe_an()
         self.auswerten.zeige(self.e, dateien)
+        self._suche_fotos()
+
+    def _fotoordner(self) -> Path | None:
+        text = einstellungen().value("fotoordner", "")
+        return Path(text) if text else None
+
+    def _suche_fotos(self) -> None:
+        """Im Hintergrund nachsehen, wie viele neue Handyfotos es gibt; steht dann auf dem Knopf."""
+        if self.e is None or (ordner := self._fotoordner()) is None:
+            return
+        if self._fotosuche:
+            self._fotosuche_nochmal = True  # inzwischen kann etwas übernommen worden sein
+            return
+        self._fotosuche, journal = True, self.journal.ordner
+        ui.background(self, lambda: fotos.suche(ordner, journal), self._fotos_da)
+
+    def _fotos_da(self, fund) -> None:
+        self._fotosuche = False
+        neu = 0 if isinstance(fund, Exception) else fund.neu + fund.heic
+        self.analytik.handyfotos.setText(f"Handyfotos ({neu} neu) …" if neu else "Handyfotos …")
+        if self._fotosuche_nochmal:
+            self._fotosuche_nochmal = False
+            self._suche_fotos()
+
+    def _waehle_fotoordner(self) -> Path | None:
+        start = self._fotoordner() or os.environ.get("OneDrive") or Path.home()
+        ordner = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "Ordner wählen, in den dein Handy Fotos lädt (z. B. OneDrive → Bilder → Eigene Aufnahmen)", str(start))
+        if ordner:
+            einstellungen().setValue("fotoordner", ordner)
+        return Path(ordner) if ordner else None
+
+    def zeige_handyfotos(self) -> None:
+        ordner = self._fotoordner() or self._waehle_fotoordner()
+        if ordner is None:
+            return
+        e, journal = self.e, self.journal.ordner
+        self.analytik.handyfotos.setEnabled(False)
+        ui.background(self, lambda: fotos.suche(ordner, journal), lambda fund: self._waehle_fotos(e, ordner, fund))
+
+    def _waehle_fotos(self, e: Experiment, ordner: Path, fund) -> None:
+        self.analytik.handyfotos.setEnabled(True)
+        if e is not self.e or self.seiten.currentIndex() != 1:  # inzwischen woanders
+            return
+        if isinstance(fund, Exception):
+            self.melde(f"Der Ordner mit den Handyfotos ist nicht erreichbar: {ordner}")
+            if self._waehle_fotoordner():
+                self.melde("")
+                self.zeige_handyfotos()
+            return
+        d = fotos.FotoDialog(self, fund, ordner)
+        if d.exec():
+            self.haenge_an(d.pfade())
+        elif d.anderer_ordner and self._waehle_fotoordner():
+            self.zeige_handyfotos()
+        d.deleteLater()
 
     def fuege_bild_ein(self) -> None:
         bild = QtWidgets.QApplication.clipboard().image()
@@ -2837,6 +2983,17 @@ class Hauptfenster(QtWidgets.QMainWindow):
             melde(None, f"Der Installer ließ sich nicht starten. Er liegt hier:\n{datei}")
 
     # -------------------------------------------------------------- Bericht
+    def _zieldatei(self, titel: str, endung: str) -> Path | None:
+        name = "".join("_" if c in '<>:"/\\|?*' else c for c in titel.strip())
+        start = Path(einstellungen().value("export", "") or Path.home()) / f"{name}.{endung}"
+        filter_ = {"docx": "Word (*.docx)", "pdf": "PDF (*.pdf)", "md": "Markdown (*.md)"}[endung]
+        text, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Bericht speichern", str(start), filter_)
+        if not text:
+            return None
+        ziel = Path(text if text.lower().endswith("." + endung) else f"{text}.{endung}")
+        einstellungen().setValue("export", str(ziel.parent))
+        return ziel
+
     def exportiere(self, endung: str, projekt: kern.Projekt | None = None, experimentalteil: bool = False) -> None:
         """Bericht oder Experimentalteil der offenen Reaktion bzw. eines ganzen ``projekt``."""
         if not self.speichere():
@@ -2865,13 +3022,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             mit_spektren = haken.isChecked()
         titel = f"{projekt.name}" if projekt else f"{self.e.id} {kern.anzeigename(self.e, '')}"
         titel += " Experimentalteil" if experimentalteil else ""
-        name = "".join("_" if c in '<>:"/\\|?*' else c for c in titel.strip())
-        start = Path(einstellungen().value("export", "") or Path.home()) / f"{name}.{endung}"
-        filter_ = {"docx": "Word (*.docx)", "pdf": "PDF (*.pdf)", "md": "Markdown (*.md)"}[endung]
-        ziel, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Bericht speichern", str(start), filter_)
-        if not ziel:
+        if (ziel := self._zieldatei(titel, endung)) is None:
             return
-        ziel = Path(ziel if ziel.lower().endswith("." + endung) else f"{ziel}.{endung}")
         hinweise: list[str] = []
         QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -2901,7 +3053,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
-        einstellungen().setValue("export", str(ziel.parent))
         meldung = (["Ausgelassen:\n" + "\n".join(weg)] if weg else []) + hinweise
         if meldung:
             QtWidgets.QMessageBox.information(self, "Bericht gespeichert", "\n\n".join(meldung))

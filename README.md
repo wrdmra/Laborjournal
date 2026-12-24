@@ -29,6 +29,11 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält
    die Einheit, die im Feld steht. Das erste Edukt ist fest 1 Äquivalent (geschlossenes Schloss; ein Klick auf das offene Schloss bei einem anderen Stoff setzt die 1 dorthin): Ändert sich seine Menge, rechnen sich die
    anderen Stoffe um. Weitere Edukte beginnen ebenfalls mit 1 Äquivalent. Beim Produkt ergibt die isolierte Masse die Ausbeute.
+   **Stoffdaten von PubChem:** Setzt du eine Flüssigkeit ohne Dichte ein, holt das Programm sie selbst und ergänzt Siedepunkt,
+   Schmelzpunkt laut Literatur und eine eindeutige CAS-Nummer. Feststoffe und Gase bekommen kein automatisches Volumen.
+   Woher die Dichte stammt, steht beim Zeigen auf Name oder Volumen. Unter Doppelklick → **Von PubChem …** wählst du die
+   Angaben selbst aus; schon Eingetragenes bleibt, wenn du nichts anderes wählst. Dein gemessener Schmelzpunkt am Produkt
+   wird nie von selbst ausgefüllt.
 5. **Lösungen** wie n-BuLi 2,5 M in Hexan: Doppelklick auf den Stoff, Konzentration und Lösungsmittel eintragen, dann
    die Äquivalente. Das nötige Volumen wird berechnet, und die Lösung wird beim nächsten Mal vorgeschlagen.
    Unter der Tabelle steht die **Konzentration** des Ansatzes: Stoffmenge des Stoffs mit 1 Äquivalent durch die Volumen aller
@@ -109,6 +114,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

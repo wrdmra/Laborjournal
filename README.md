@@ -54,9 +54,15 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 10. **Wecker nach …** beim Timer: `30 min` oder `1,5 h` (höchstens 30 Tage). Das Programm meldet sich, solange es offen ist.
 11. **+ DC:** Laufmittel, Detektion, Rf-Werte, Ergebnis. Fotos in die Analytik ziehen oder mit **Bild einfügen** aus der
     Zwischenablage holen; sie erscheinen klein auf der Seite und im Bericht.
+    **Platte …** zeichnet die DC: Klick setzt einen Fleck, Ziehen verschiebt, Rechtsklick entfernt; die Bahnen (E, Co, R)
+    lassen sich umbenennen und ergänzen. Die Rf-Werte stehen dann im Feld **Rf-Werte**; was dort von Hand steht, bleibt.
+    Unter **Hintergrund** lässt sich ein Foto der Platte wählen: Start, Front und Bahnnamen darauf ziehen, Flecken
+    anklicken (die Platte sollte im Foto gerade liegen). Die gezeichnete Platte erscheint klein im Bericht.
 12. **Skalieren …** vervielfacht alle eingetragenen Mengen. Aussehen und Schmelzpunkt des Produkts sowie Hersteller und
     Charge stehen unter **Bearbeiten …**.
 13. **Menü → Frühere Stände …** zeigt ältere Fassungen einer Reaktion (etwa alle 30 Minuten eine) und holt sie zurück.
+    **Menü → Ansatzzettel drucken …** (Strg+P) öffnet ein A4-Blatt für den Abzug als PDF: Schema, Einwaagen mit Spalte
+    „tatsächlich“ und Kästchen zum Abhaken, Durchführung und Linien für Notizen. Gedruckt wird im PDF-Programm.
 14. **Menü → Bericht** als Word, PDF oder Markdown. Was in der Spektrenansicht ausgewertet ist, steht unter „Analytik“ als
     fertige Zeile (¹H NMR … δ …). Auf Wunsch kommen die Spektren als Bild dazu (Haken beim Erstellen). Bei IR-, MS- und
     UV-Auswertungen aus früheren Versionen das Spektrum einmal öffnen und mit **Zurück** schließen.
@@ -103,6 +109,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

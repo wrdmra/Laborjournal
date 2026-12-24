@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import importlib
 import json
 import os
 import re
@@ -1111,8 +1112,18 @@ class Analytik(QtWidgets.QWidget):
             self.abgelegt.emit([Path(p) for p in pfade])
 
     def _ordner(self) -> None:
-        if pfad := QtWidgets.QFileDialog.getExistingDirectory(self, "Messordner hinzufügen"):
-            self.abgelegt.emit([Path(pfad)])
+        """Mehrere Ordner auf einmal; das kann nur der Dialog von Qt, nicht der von Windows."""
+        d = QtWidgets.QFileDialog(self, "Messordner hinzufügen – mehrere mit Strg oder Umschalt markieren",
+                                  einstellungen().value("messordner", ""))
+        d.setOption(d.Option.DontUseNativeDialog)
+        d.setFileMode(d.FileMode.Directory)
+        d.setLabelText(d.DialogLabel.Accept, "Hinzufügen")
+        for liste in (d.findChild(QtWidgets.QListView, "listView"), d.findChild(QtWidgets.QTreeView, "treeView")):
+            liste.setSelectionMode(liste.SelectionMode.ExtendedSelection)
+        if d.exec():
+            einstellungen().setValue("messordner", d.directory().absolutePath())
+            self.abgelegt.emit([Path(p) for p in d.selectedFiles()])
+        d.deleteLater()
 
     def dragEnterEvent(self, e) -> None:
         if e.mimeData().hasUrls():
@@ -1122,6 +1133,21 @@ class Analytik(QtWidgets.QWidget):
         if pfade := [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]:
             e.acceptProposedAction()
             self.abgelegt.emit(pfade)
+
+
+class Klicksperre(QtCore.QObject):
+    """Verschluckt den zweiten Klick eines Doppelklicks, der sonst einen Knopf der eben geöffneten Seite träfe."""
+
+    def eventFilter(self, _, e) -> bool:
+        return (e.type() in (e.Type.MouseButtonPress, e.Type.MouseButtonRelease, e.Type.MouseButtonDblClick)
+                and self.parent().messung.isVisible())
+
+    def starte(self) -> None:
+        app = QtWidgets.QApplication.instance()
+        app.installEventFilter(self)
+        # die Frist zählt erst, wenn die Seite gezeichnet ist
+        QtCore.QTimer.singleShot(0, self, lambda: QtCore.QTimer.singleShot(
+            app.doubleClickInterval(), self, lambda: app.removeEventFilter(self)))
 
 
 # ------------------------------------------------------------------ Literatur
@@ -1448,6 +1474,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(leer)
         self.seiten.addWidget(seite)
+        self.klicksperre = Klicksperre(self)
         self.messung = None  # Seite 2, entsteht beim ersten Öffnen einer Messung (Startzeit)
         kopf = QtWidgets.QWidget(objectName="header")
         lay = QtWidgets.QHBoxLayout(kopf)
@@ -1983,6 +2010,15 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self._geaendert()
             QtCore.QTimer.singleShot(0, self, self._zeige_dateien)
 
+    def lade_vor(self, module=("scipy.stats", "scipy.signal", "nmrglue", "pyqtgraph", "peakwerk.app", "laborjournal.messung")) -> None:
+        """Bausteine der Spektrenansicht kurz nach dem Start in kleinen Portionen laden, damit auch das erste Spektrum
+        schnell aufgeht. Nicht in einem Nebenfaden: dort hing der erste numpy-Import."""
+        if QtWidgets.QApplication.activeModalWidget() is None:
+            importlib.import_module(module[0])
+            module = module[1:]
+        if module:
+            QtCore.QTimer.singleShot(200, self, lambda: self.lade_vor(module))
+
     def oeffne_datei(self, p: Path) -> None:
         self.melde("")
         if p.suffix.lower() in EXTERN:
@@ -1996,8 +2032,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.messung.zurueck.connect(self._zur_reaktion)
             self.seiten.addWidget(self.messung)
         self.seiten.setCurrentWidget(self.messung)
-        if not self.messung.oeffne(p, self.e.analysen):
+        produkt = next((s.smiles for s in self.e.rows if s.role == kern.PRODUKT and s.smiles), "")
+        if not self.messung.oeffne(p, self.e.analysen, produkt):
             self.seiten.setCurrentIndex(1)
+        self.klicksperre.starte()
 
     def _zur_reaktion(self) -> None:
         if self.messung.speichere() or QtWidgets.QMessageBox.question(

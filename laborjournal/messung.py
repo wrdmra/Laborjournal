@@ -4,13 +4,16 @@ Die Spektrenansichten sind Bausteine aus dem Peakwerk-Quelltext; ein installiert
 
 from __future__ import annotations
 
+import functools
 import json
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from peakwerk import ordner, session, ui
-from peakwerk.app import MainWindow, NmrView, sniffed
+from peakwerk import app as peakwerk_app
+from peakwerk import ordner, session, tabelle, ui
+from peakwerk.app import MODULES, MainWindow, NmrView, sniffed
 from peakwerk.nmr import core
 
 from .bericht import BILDER, lade_bild
@@ -36,11 +39,47 @@ def ist_nmr(p: Path) -> bool:
     return (p / "acqus").is_file() or sniffed(p) is NmrView or bool(core.experiments(p)) and ordner.only_nmr(ordner.scan(p))
 
 
-class Auswertung(MainWindow):
-    """Alle Messmethoden als eingebettetes Feld, ohne eigene Seitenleiste und Kopfzeile."""
+@functools.cache
+def _platzhalter(methode: type) -> type:
+    """Leerer Reiter anstelle einer Methode, die diese Messung nicht braucht; alle 17 aufzubauen dauert Sekunden.
+    Was eine gespeicherte Auswertung für den Reiter enthält, bleibt beim nächsten Speichern erhalten."""
+    class Platzhalter(methode):
+        plot = curve = cycle_curve = undo_stack = baseline_undo = res = path = None
+        x = ()  # UV/Vis: kein Spektrum da
 
-    def __init__(self) -> None:
-        super().__init__()
+        def __init__(self) -> None:
+            QtWidgets.QWidget.__init__(self)
+            self.stand: dict = {}
+
+        def state(self) -> dict:
+            return self.stand
+
+        def restore(self, s: dict, *_) -> None:
+            self.stand = s
+
+        def _formula(self) -> None:
+            """MS: keine Summenformel eingetragen."""
+
+    return Platzhalter
+
+
+# Tastenkürzel, die hier gelten; die übrigen gehören zu Peakwerks ausgeblendetem Menü und bräuchten alle Reiter
+KUERZEL = {"Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+E", "Ctrl+Shift+B"}
+
+
+class Auswertung(MainWindow):
+    """Messmethoden als eingebettetes Feld, ohne eigene Seitenleiste und Kopfzeile. ``methoden``: nur diese Reiter
+    (und NMR, das die übrigen voraussetzen) wirklich aufbauen; ``None`` = alle."""
+
+    def __init__(self, methoden: set[type] | None = None) -> None:
+        if methoden is not None:
+            peakwerk_app.MODULES = [m if m is NmrView or m in methoden else _platzhalter(m) for m in MODULES]
+        try:
+            super().__init__()
+        finally:
+            peakwerk_app.MODULES = MODULES
+        for a in self.actions():
+            a.setEnabled(all(k.toString() in KUERZEL for k in a.shortcuts()))
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
         self.side.hide()
         self.findChild(QtWidgets.QWidget, "header").hide()
@@ -50,6 +89,13 @@ class Auswertung(MainWindow):
         for v in self.views:  # die Ansichten suchen hierüber ihr Programmfenster; eingebettet wäre das das Journal
             v.window = lambda: self
             self._verschlanke(v)
+
+    @contextmanager
+    def session_views(self, index: int):
+        """Geladen wird immer in ein frisches Fenster; Peakwerk baute hier alle Reiter ein zweites Mal."""
+        yield
+        self.tabs.setCurrentIndex(index)
+        self.history.reset()
 
     @staticmethod
     def _verschlanke(v: QtWidgets.QWidget) -> None:
@@ -105,8 +151,9 @@ class Messung(QtWidgets.QWidget):
         self.uhr = QtCore.QTimer(self, interval=5000)
         self.uhr.timeout.connect(self.speichere)
 
-    def oeffne(self, pfad: Path, bezeichnungen: dict[str, str]) -> bool:
-        """``False``, wenn die Zuordnung einer Tabelle abgebrochen wurde. NMR-Messungen der Reaktion öffnen sich gemeinsam."""
+    def oeffne(self, pfad: Path, bezeichnungen: dict[str, str], smiles: str = "") -> bool:
+        """``False``, wenn die Zuordnung einer Tabelle abgebrochen wurde. NMR-Messungen der Reaktion öffnen sich gemeinsam;
+        ``smiles``: Struktur des Produkts für den Vergleich mit dem Spektrum."""
         self.schliesse()
         self.bezeichnungen = bezeichnungen
         self.titel.setText(" – ".join(x for x in (bezeichnungen.get(pfad.name), pfad.name) if x))
@@ -118,7 +165,7 @@ class Messung(QtWidgets.QWidget):
         elif endung in BILDER:
             self._setze(self._bild(pfad))
         else:
-            return self._spektrum(pfad.resolve())
+            return self._spektrum(pfad.resolve(), smiles)
         return True
 
     def _setze(self, w: QtWidgets.QWidget) -> None:
@@ -153,22 +200,35 @@ class Messung(QtWidgets.QWidget):
         w.setWidget(bild)
         return w
 
-    def _spektrum(self, pfad: Path) -> bool:
+    @staticmethod
+    def _methoden(pfad: Path, nmr: bool, datei: Path) -> set[type] | None:
+        """Reiter, die diese Messung braucht; ``None``, wenn das vorher nicht feststeht (Tabellen, gemischte Ordner)."""
+        if not nmr and (pfad.is_dir() or pfad.suffix.lower() in tabelle.SUFFIXES):
+            return None
+        methoden = {NmrView if nmr else MainWindow._target(None, pfad, None)}
+        try:
+            d = json.loads(datei.read_text(encoding="utf-8")) if datei.exists() else {}
+            return methoden | {MODULES[i] for i, k in session.KEYS.items() if i and (d.get(k) or {}).get("path")}
+        except (OSError, ValueError, AttributeError):  # beschädigt, wird gleich gemeldet
+            return methoden
+
+    def _spektrum(self, pfad: Path, smiles: str) -> bool:
         experiment = pfad.parents[1]  # …/LJ-001/Daten/<Messung>
         ablage = experiment / "Auswertung"
         nmr = [p for p in sorted(pfad.parent.iterdir()) if ist_nmr(p)] if ist_nmr(pfad) else []
         datei = ablage / (NMR_AUSWERTUNG if nmr else f"{pfad.name}.aprog")
-        w = Auswertung()
-        self._setze(w)
-        geladen = False
         if nmr and not datei.exists():
             self._fasse_zusammen([ablage / f"{p.name}.aprog" for p in nmr], datei)
+        methoden = self._methoden(pfad, bool(nmr), datei)
+        w = Auswertung(methoden)
+        self._setze(w)
+        geladen = False
         if datei.exists():
             try:
                 fehler = self._lade(w, datei, experiment)
+                geladen = not fehler or bool(w.views[0].sets)
             except Exception as e:  # noqa: BLE001 – beschädigte Auswertung darf die Messung nicht verdecken
                 fehler = [str(e)]
-            geladen = not fehler or bool(w.views[0].sets)
             if fehler:
                 shutil.copy2(datei, datei.with_suffix(".alt"))
                 self._melde("Die gespeicherte Auswertung ließ sich nicht ganz laden"
@@ -176,10 +236,14 @@ class Messung(QtWidgets.QWidget):
             if not geladen:
                 datei.unlink()
                 w.deleteLater()
-                w = Auswertung()
+                w = Auswertung(methoden)
                 self._setze(w)
         if nmr:
             self._zeige_nmr(w, nmr, pfad)
+            feld = w.views[0].smiles
+            if smiles and not feld.text().strip():  # eine selbst eingetragene Struktur bleibt
+                feld.setText(smiles)
+                w.views[0]._struct_changed()
         elif not geladen and w.open_path(pfad) is False:
             self.schliesse()
             return False

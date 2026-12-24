@@ -65,6 +65,7 @@ def main() -> None:
         bericht.schreibe_word(w.e, [], ordner / "bericht.docx")
         w.close()
         sys.exit(0 if (ordner / "bericht.docx").stat().st_size > 5000 and spektren else 1)
+    QtCore.QTimer.singleShot(1000, w, w.lade_vor)
     QtCore.QTimer.singleShot(5000, w, w.backup_wenn_faellig)
     if getattr(sys, "frozen", False):  # nur das installierte Programm aktualisiert sich
         QtCore.QTimer.singleShot(3000, w, w.suche_update)

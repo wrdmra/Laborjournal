@@ -35,9 +35,11 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    sichtbar. Zeitschritt: aus der Liste wählen (Rühren, Refluxieren …) oder eintippen, Temperatur dazu, **Timer starten**,
    später **Stopp**. Zeiten lassen sich nachträglich ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem
    Programm weiter.
-7. **Analytik:** Messdateien oder Bruker-Ordner ablegen. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
+7. **Analytik:** Messdateien oder Bruker-Ordner ablegen oder über **Ordner hinzufügen …** wählen, mehrere auf einmal mit
+   Strg oder Umschalt. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
    Laborjournal. Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
-   und Text für den Experimentalteil blendet **Seitenleiste** ein. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
+   und Text für den Experimentalteil blendet **Seitenleiste** ein. Die Struktur des Produkts steht bei NMR schon im
+   SMILES-Feld, **Molekül und Signale …** vergleicht sie mit dem Spektrum. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
 8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und
    entweder nur die Reaktion oder alles mit Einwaagen und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
    bleiben beim alten Ansatz; übernommene Zeitschritte beginnen mit **Starten**.

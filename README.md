@@ -58,6 +58,15 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Charge stehen unter **Bearbeiten …**.
 13. **Menü → Frühere Stände …** zeigt ältere Fassungen einer Reaktion (etwa alle 30 Minuten eine) und holt sie zurück.
 14. **Menü → Bericht** als Word oder Markdown.
+15. **Status** (unter dem Suchfeld) zeigt nur geplante, laufende, abgeschlossene oder fehlgeschlagene Reaktionen. Ein
+    gelber Kasten nennt, wonach gefiltert ist; **Alle anzeigen** hebt alles auf. Die offene Reaktion bleibt immer in der Liste.
+16. In der Übersicht steht bei jeder Reaktion die isolierte **Ausbeute**, sobald die Masse des Produkts eingetragen ist.
+17. **Struktur …** neben dem Suchfeld: Molekül oder Teilstruktur zeichnen. Die Übersicht zeigt alle Reaktionen, in denen
+    sie vorkommt, mit der Rolle (Edukt, Produkt …), genaue Treffer zuerst. Stereochemie zählt dabei nicht; Stoffe ohne
+    Struktur (nur Summenformel) werden nicht gefunden. **Struktursuche beenden** steht im gelben Kasten.
+18. **Vergleichen:** in der Übersicht mit Strg- oder Umschalt-Klick mehrere Reaktionen markieren und **Vergleichen**
+    drücken, oder per Rechtsklick auf eine Reaktion **Mit ähnlichen Ansätzen vergleichen** (gleiches Produkt). Die Tabelle
+    färbt Unterschiede gelb, ein Klick auf eine Spaltenüberschrift öffnet die Reaktion.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -80,6 +89,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `bericht.py` Export, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `bericht.py` Export, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

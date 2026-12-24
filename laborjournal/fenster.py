@@ -20,7 +20,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, bericht, kern, update
+from . import __version__, bericht, kern, suche, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -46,7 +46,10 @@ QPushButton#sprungziel:hover { color: #111111; background: #efeee9; }
 QLabel#kopftitel { font-size: 15pt; font-weight: 600; color: #111111; padding: 5px 7px; }
 QListWidget#uebersicht { border: none; background: #ffffff; padding: 8px 12px; }
 QListWidget#uebersicht::item { border-bottom: 1px solid #ebe9e4; padding: 8px; color: #111111; }
-QListWidget#uebersicht::item:hover, QListWidget#uebersicht::item:selected { background: #f6f5f1; }
+QListWidget#uebersicht::item:hover { background: #f6f5f1; }
+QListWidget#uebersicht::item:selected { background: #dcebf6; }
+QWidget#filterhinweis { background: #ffeeb8; border-radius: 4px; }
+QWidget#filterhinweis QLabel { background: transparent; color: #111111; }
 QListWidget#bilder { border: none; background: transparent; }
 QTableWidget#literatur { border: none; background: transparent; }
 /* Sonst bleibt in den 32×32-Feldern des Periodensystems wegen des Innenabstands nur „…“ */
@@ -860,37 +863,65 @@ class Schema(QtWidgets.QWidget):
                                                                  (self.height() - g.height()) / 2), g))
 
 
+def schemabild(e: Experiment, groesse: QtCore.QSize) -> QtGui.QPixmap:
+    """Kleines Schema, mittig; leer, solange noch Stoffe fehlen."""
+    bild = QtGui.QPixmap(groesse * 2)  # doppelt so fein für hochauflösende Bildschirme
+    bild.setDevicePixelRatio(2)
+    bild.fill(Qt.GlobalColor.transparent)
+    try:
+        r = QtSvg.QSvgRenderer(QtCore.QByteArray(e.schema().encode()))
+    except ValueError:  # noch keine Stoffe
+        return bild
+    g = QtCore.QSizeF(r.defaultSize())
+    if g.width() > groesse.width() or g.height() > groesse.height():
+        g.scale(QtCore.QSizeF(groesse), Qt.AspectRatioMode.KeepAspectRatio)
+    maler = QtGui.QPainter(bild)
+    r.render(maler, QtCore.QRectF(QtCore.QPointF((groesse.width() - g.width()) / 2, (groesse.height() - g.height()) / 2), g))
+    maler.end()
+    return bild
+
+
 class Uebersicht(QtWidgets.QListWidget):
-    """Reaktionen mit kleinem Schema untereinander; ein Klick öffnet sie."""
+    """Reaktionen mit kleinem Schema untereinander; ein Klick öffnet sie, Strg/Umschalt markiert mehrere zum Vergleichen."""
     BILD = QtCore.QSize(260, 76)
 
     def __init__(self) -> None:
         super().__init__(objectName="uebersicht", iconSize=self.BILD, verticalScrollMode=self.ScrollMode.ScrollPerPixel)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSelectionMode(self.SelectionMode.ExtendedSelection)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._bilder: dict[str, tuple[str, QtGui.QIcon]] = {}  # Nummer → (Inhalt des Schemas, Bild)
+        self._offen: list[tuple] = []  # Bilder, die noch zu zeichnen sind
+        self._uhr = QtCore.QTimer(self, interval=0)
+        self._uhr.timeout.connect(self._male)
 
     def zeige(self, eintraege: list[tuple[Experiment, str]]) -> None:
         self.clear()
+        self._offen = []
+        leer = QtGui.QPixmap(self.BILD)
+        leer.fill(Qt.GlobalColor.transparent)
         for e, text in eintraege:
-            item = QtWidgets.QListWidgetItem(self._bild(e), text, self)
+            stand = repr((e.rows, e.temperatur, e.zeit))  # ändert sich die Reaktion, wird neu gezeichnet
+            alt = self._bilder.get(e.id)
+            item = QtWidgets.QListWidgetItem(alt[1] if alt and alt[0] == stand else QtGui.QIcon(leer), text, self)
             item.setData(Qt.ItemDataRole.UserRole, e.id)
+            if not alt or alt[0] != stand:
+                self._offen.append((item, e, stand))
+        self._uhr.start()
+        self._male()
 
-    def _bild(self, e: Experiment) -> QtGui.QIcon:
-        bild = QtGui.QPixmap(self.BILD * 2)  # doppelt so fein für hochauflösende Bildschirme
-        bild.setDevicePixelRatio(2)
-        bild.fill(Qt.GlobalColor.transparent)
-        try:
-            r = QtSvg.QSvgRenderer(QtCore.QByteArray(e.schema().encode()))
-        except ValueError:  # noch keine Stoffe
-            return QtGui.QIcon(bild)
-        g = QtCore.QSizeF(r.defaultSize())
-        if g.width() > self.BILD.width() or g.height() > self.BILD.height():
-            g.scale(QtCore.QSizeF(self.BILD), Qt.AspectRatioMode.KeepAspectRatio)
-        maler = QtGui.QPainter(bild)
-        r.render(maler, QtCore.QRectF(QtCore.QPointF((self.BILD.width() - g.width()) / 2, (self.BILD.height() - g.height()) / 2), g))
-        maler.end()
-        icon = QtGui.QIcon(bild)
-        icon.addPixmap(bild, QtGui.QIcon.Mode.Selected)  # sonst blau eingefärbt
-        return icon
+    def _male(self) -> None:
+        """In Häppchen, damit auch bei hunderten Treffern Tippen und Klicken sofort gehen."""
+        ende = time.monotonic() + 0.05
+        while self._offen and time.monotonic() < ende:
+            item, e, stand = self._offen.pop(0)
+            bild = schemabild(e, self.BILD)
+            icon = QtGui.QIcon(bild)
+            icon.addPixmap(bild, QtGui.QIcon.Mode.Selected)  # sonst blau eingefärbt
+            self._bilder[e.id] = stand, icon
+            item.setIcon(icon)
+        if not self._offen:
+            self._uhr.stop()
 
 
 # ------------------------------------------------------------------ Protokoll mit Timer
@@ -1343,9 +1374,10 @@ class Klicksperre(QtCore.QObject):
 
     def eventFilter(self, _, e) -> bool:
         return (e.type() in (e.Type.MouseButtonPress, e.Type.MouseButtonRelease, e.Type.MouseButtonDblClick)
-                and self.parent().messung.isVisible())
+                and self.ziel.isVisible())
 
-    def starte(self) -> None:
+    def starte(self, ziel: QtWidgets.QWidget) -> None:
+        self.ziel = ziel
         app = QtWidgets.QApplication.instance()
         app.installEventFilter(self)
         # die Frist zählt erst, wenn die Seite gezeichnet ist
@@ -1447,6 +1479,14 @@ class Projektbaum(QtWidgets.QTreeWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.setDragDropMode(self.DragDropMode.InternalMove)
+
+    def selectionCommand(self, index, event=None):
+        """Klick ins Leere oder Strg+Klick nähme der offenen Reaktion die Markierung."""
+        befehl = super().selectionCommand(index, event)
+        flag = QtCore.QItemSelectionModel.SelectionFlag
+        if event is not None and (not index.isValid() or befehl & flag.Deselect):
+            return flag.NoUpdate
+        return befehl
 
     def dropEvent(self, e) -> None:
         """Nur melden; das Hauptfenster ändert die Daten und baut den Baum neu auf."""
@@ -1576,8 +1616,25 @@ class Hauptfenster(QtWidgets.QMainWindow):
         # links
         self.suche = QtWidgets.QLineEdit(placeholderText="Suchen", clearButtonEnabled=True)
         self.suche.textChanged.connect(self._zeige_liste)
+        self.struktur = ""  # SMILES der laufenden Struktursuche
+        self.statusfilter = Auswahl()
+        self.statusfilter.addItem("Status: Alle", "")
+        for s in kern.STATUS:
+            self.statusfilter.addItem(f"Status: {s}", s)
+        self.statusfilter.currentIndexChanged.connect(self._zeige_liste)
+        self.filterhinweis = QtWidgets.QWidget(objectName="filterhinweis")
+        self.filterhinweis.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.filtertext = QtWidgets.QLabel(wordWrap=True)
+        self.musterbild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.struktur_aus = ui.button("Struktursuche beenden", self.beende_struktursuche)
+        kasten = QtWidgets.QVBoxLayout(self.filterhinweis)
+        kasten.setContentsMargins(8, 8, 8, 8)
+        for w in (self.filtertext, self.musterbild, self.struktur_aus, ui.button("Alle anzeigen", self.zeige_alle)):
+            kasten.addWidget(w)
+        self.filterhinweis.hide()
         self.liste = Projektbaum()
-        self.liste.currentItemChanged.connect(lambda item, _: self._gewaehlt(item))
+        # nur die Markierung zählt: Qt setzt bei Fokus von selbst eine „aktuelle“ Zeile, ohne sie zu markieren
+        self.liste.itemSelectionChanged.connect(lambda: self._gewaehlt(next(iter(self.liste.selectedItems()), None)))
         self.liste.itemExpanded.connect(lambda item: self._klappe(item, True))
         self.liste.itemCollapsed.connect(lambda item: self._klappe(item, False))
         self.liste.customContextMenuRequested.connect(self._baummenue)
@@ -1586,7 +1643,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         links = QtWidgets.QWidget(objectName="sidebar")
         lay = QtWidgets.QVBoxLayout(links)
         lay.addWidget(QtWidgets.QLabel("Laborjournal", objectName="brand"))
-        lay.addWidget(self.suche)
+        lay.addLayout(zeile(self.suche, ui.button("Struktur …", self.struktursuche, "Molekül oder Teilstruktur zeichnen und suchen")))
+        lay.addWidget(self.statusfilter)
+        lay.addWidget(self.filterhinweis)
         lay.addWidget(ui.button("Zuletzt bearbeitet", self.zeige_letzte, "Übersicht der letzten Reaktionen"))
         lay.addWidget(ui.button("Neues Projekt …", self.neues_projekt))
         lay.addWidget(self.liste, 1)
@@ -1690,9 +1749,28 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.uebersicht = Uebersicht()
         self.uebersicht.itemClicked.connect(self._aus_uebersicht)
         self.uebersicht.itemActivated.connect(self._aus_uebersicht)  # Eingabetaste
+        self.uebersicht.itemSelectionChanged.connect(self._markiert)
+        self.uebersicht.customContextMenuRequested.connect(self._uebersichtmenue)
+        self.nichts = QtWidgets.QLabel("Hier passt keine Reaktion zum Filter.", objectName="dropTitle",
+                                       alignment=Qt.AlignmentFlag.AlignCenter)
+        self.markiert_text = QtWidgets.QLabel(objectName="muted")
+        self.vergleichen_knopf = ui.button("Vergleichen", lambda: self.vergleiche(self._markierte()), primary=True)
+        self.aufheben_knopf = ui.button("Markierung aufheben", self.uebersicht.clearSelection)
+        uebersicht_seite = QtWidgets.QWidget(objectName="blatt")
+        lay = QtWidgets.QVBoxLayout(uebersicht_seite)
+        lay.setContentsMargins(0, 0, 0, 0)
+        leiste = ui.row(self.markiert_text, self.vergleichen_knopf, self.aufheben_knopf, stretch_last=False)
+        leiste.setContentsMargins(20, 6, 20, 0)
+        lay.addLayout(leiste)
+        lay.addWidget(self.nichts, 1)
+        lay.addWidget(self.uebersicht, 1)
+        self.vergleich = vergleich.Vergleich()
+        self.vergleich.zurueck.connect(self._zeige_uebersicht)
+        self.vergleich.oeffnen.connect(self._oeffne)
         self.start = QtWidgets.QStackedWidget()
         self.start.addWidget(leer)
-        self.start.addWidget(self.uebersicht)
+        self.start.addWidget(uebersicht_seite)
+        self.start.addWidget(self.vergleich)
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(self.start)
         self.seiten.addWidget(seite)
@@ -1794,7 +1872,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._sperre = sperre
         einstellungen().setValue("journal", str(ordner))
         self.e, self.projekt = None, ""
-        self.suche.clear()
+        self._filter_aus()
         self._zeige_liste()
         self._zeige()
         self.melde("Nicht lesbar, bitte aus einem Backup zurückholen:\n" + "\n".join(self.journal.fehler)
@@ -1806,14 +1884,73 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if ordner := QtWidgets.QFileDialog.getExistingDirectory(self, "Journal-Ordner", str(self.journal.ordner)):
             self.oeffne_journal(Path(ordner))
 
+    # -------------------------------------------------------------- Suchen und Filtern
+    def _gefiltert(self) -> bool:
+        return bool(self.suche.text().strip() or self.statusfilter.currentData() or self.struktur)
+
+    def _treffer(self) -> dict[str, tuple[bool, str]]:
+        """Nummern der Reaktionen, die zu Text, Status und Struktur passen; dazu ``(genaues Molekül, Angabe zur Struktur)``."""
+        j, begriff, status = self.journal, self.suche.text().strip().lower(), self.statusfilter.currentData()
+        treffer = {}
+        for e in j.experimente.values():
+            if status and e.status != status or begriff and begriff not in " ".join(
+                    (e.id, e.name, e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
+                     *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)),
+                     *(p.name for p in j.pfad(e.projekt)))).lower():
+                continue
+            if fund := suche.finde(self.struktur, e) if self.struktur else (False, ""):
+                treffer[e.id] = fund
+        return treffer
+
+    def _filter_aus(self) -> None:
+        """Alles zurücksetzen, ohne die Liste neu aufzubauen."""
+        self.struktur = ""
+        for w in (self.suche, self.statusfilter):
+            w.blockSignals(True)
+        self.suche.clear()
+        self.statusfilter.setCurrentIndex(0)
+        for w in (self.suche, self.statusfilter):
+            w.blockSignals(False)
+
+    def zeige_alle(self) -> None:
+        self._filter_aus()
+        self._zeige_liste()
+
+    def struktursuche(self) -> None:
+        if (m := zeichne(self, self.struktur)) is None:
+            return
+        self.struktur = m.smiles
+        if self.e:
+            self._zu_projekt("")  # Ergebnis steht in der Übersicht über alle Projekte
+        self.projekt = ""
+        self._zeige_liste()
+
+    def beende_struktursuche(self) -> None:
+        self.struktur = ""
+        self._zeige_liste()
+
+    def _zeige_filterhinweis(self, anzahl: int) -> None:
+        status = self.statusfilter.currentData()
+        was = [*(["Struktursuche läuft"] if self.struktur else []), *([f"Status „{status}“"] if status else []),
+               *([f"Text „{self.suche.text().strip()}“"] if self.suche.text().strip() else [])]
+        self.filterhinweis.setVisible(bool(was))
+        self.filtertext.setText(f"<b>Gefiltert:</b> {html.escape(', '.join(was))}<br>"
+                                f"{anzahl} von {len(self.journal.experimente)} Reaktionen passen")
+        for w in (self.musterbild, self.struktur_aus):
+            w.setVisible(bool(self.struktur))
+        if self.struktur:
+            self.musterbild.setPixmap(strukturbild(self.struktur, 200, 90))
+
     # -------------------------------------------------------------- Liste
     def _zeige_liste(self) -> None:
-        j, begriff = self.journal, self.suche.text().strip().lower()
+        j, gefiltert = self.journal, self._gefiltert()
         zu = set(einstellungen().value("zugeklappt", "").split())
-        treffer = [e for e in j.experimente.values() if begriff in " ".join(
-            (e.id, e.name, e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
-             *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)), *(p.name for p in j.pfad(e.projekt)))).lower()]
-        sichtbar = {p.id for e in treffer for p in j.pfad(e.projekt)} if begriff else {p.id for p in j.projekte}
+        passend = self._treffer()
+        self._zeige_filterhinweis(len(passend))
+        # die offene Reaktion bleibt immer in der Liste: was rechts steht, ist links markiert
+        treffer = [e for e in j.experimente.values() if e.id in passend or e is self.e]
+        sichtbar = ({p.id for e in treffer for p in j.pfad(e.projekt)} | {p.id for p in j.pfad(self.projekt)}
+                    if gefiltert else {p.id for p in j.projekte})
         baum = self.liste
         baum.blockSignals(True)
         baum.clear()
@@ -1847,25 +1984,76 @@ class Hauptfenster(QtWidgets.QMainWindow):
             if e is self.e:
                 baum.setCurrentItem(item)
         for kennung, item in knoten.items():
-            item.setExpanded(bool(begriff) or kennung not in zu)
+            item.setExpanded(gefiltert or kennung not in zu)
         if self.e is None and self.projekt in knoten:
             baum.setCurrentItem(knoten[self.projekt])
         baum.blockSignals(False)
         if self.e is None:
-            self._zeige_uebersicht()
+            self._zeige_uebersicht(passend)
 
-    def _zeige_uebersicht(self) -> None:
-        j = self.journal
+    def _zeige_uebersicht(self, passend: dict | None = None) -> None:
+        j, gefiltert = self.journal, self._gefiltert()
         weg = j.pfad(self.projekt)
-        self.kopftitel.setText(" / ".join(p.name for p in weg) or "Zuletzt bearbeitet")
+        self.kopftitel.setText(" / ".join(p.name for p in weg) or ("Suchergebnis" if gefiltert else "Zuletzt bearbeitet"))
+        passend = self._treffer() if passend is None else passend
         zeiten = {e.id: j.geaendert(e) for e in j.experimente.values()}
-        treffer = sorted((e for e in j.experimente.values() if not weg or weg[-1] in j.pfad(e.projekt)),
-                         key=lambda e: zeiten[e.id], reverse=True)
-        self.uebersicht.zeige([(e, "\n".join((e.name or "Ohne Namen", f"{e.id} · {e.status}",
-                                              " · ".join([*filter(None, [" / ".join(p.name for p in j.pfad(e.projekt))]),
-                                                          f"geändert {zeiten[e.id]:%d.%m.%Y %H:%M}"]))))
-                               for e in (treffer if weg else treffer[:15])])
-        self.start.setCurrentIndex(int(bool(treffer)))
+        treffer = sorted((e for e in j.experimente.values() if e.id in passend and (not weg or weg[-1] in j.pfad(e.projekt))),
+                         key=lambda e: (passend[e.id][0], zeiten[e.id]), reverse=True)  # genaue Treffer zuerst
+        eintraege = []
+        for e in treffer if weg or gefiltert else treffer[:15]:
+            ort = " / ".join(p.name for p in j.pfad(e.projekt))
+            teile = (e.name or "Ohne Namen", " · ".join(filter(None, (e.id, e.status, suche.ausbeuten(e)))),
+                     " · ".join(filter(None, (ort, f"geändert {zeiten[e.id]:%d.%m.%Y %H:%M}"))), passend[e.id][1])
+            eintraege.append((e, "\n".join(filter(None, teile))))
+        self.uebersicht.zeige(eintraege)
+        self.uebersicht.setVisible(bool(treffer))
+        self.nichts.setVisible(not treffer)
+        self._markiert()
+        self.start.setCurrentIndex(int(bool(treffer) or gefiltert))
+
+    # -------------------------------------------------------------- Vergleichen
+    def _markierte(self) -> list[Experiment]:
+        u = self.uebersicht
+        return [self.journal.experimente[u.item(i).data(Qt.ItemDataRole.UserRole)] for i in range(u.count()) if u.item(i).isSelected()]
+
+    def _markiert(self) -> None:
+        n = len(self.uebersicht.selectedItems())
+        self.markiert_text.setText(f"{n} markiert" + (" – mit Strg+Klick eine weitere wählen" if n == 1 else "") if n
+                                   else "Strg+Klick markiert mehrere Reaktionen zum Vergleichen.")
+        self.markiert_text.setVisible(self.uebersicht.count() > 1)
+        self.vergleichen_knopf.setVisible(n > 1)
+        self.aufheben_knopf.setVisible(n > 0)
+
+    def vergleiche(self, experimente: list[Experiment]) -> None:
+        self._zu_projekt(self.projekt)  # erst schließen: auf der Vergleichsseite lässt sich nichts ändern
+        if self.e is None:
+            # nach einem eventuell vorgemerkten Neuaufbau der Liste, der sonst zur Übersicht zurückspränge
+            QtCore.QTimer.singleShot(0, self, lambda: self._zeige_vergleich(experimente))
+
+    def _zeige_vergleich(self, experimente: list[Experiment]) -> None:
+        self.vergleich.zeige(experimente, [schemabild(e, vergleich.BILD) for e in experimente])
+        self.kopftitel.setText(f"Vergleich von {len(experimente)} Ansätzen")
+        self.start.setCurrentWidget(self.vergleich)
+        self.klicksperre.starte(self.vergleich)
+
+    def vergleiche_aehnliche(self, e: Experiment) -> None:
+        andere = suche.aehnliche(e, self.journal.experimente.values())
+        if not andere:
+            self.melde("Keine andere Reaktion mit gleichem Produkt gefunden." if any(s.role == kern.PRODUKT and s.smiles for s in e.rows)
+                       else "Zum Vergleich braucht die Reaktion ein Produkt mit Struktur.")
+            return
+        self.vergleiche([e, *sorted(andere, key=self.journal.geaendert, reverse=True)])
+
+    def _uebersichtmenue(self, punkt) -> None:
+        item = self.uebersicht.itemAt(punkt)
+        if item is None:
+            return
+        e, markierte = self.journal.experimente[item.data(Qt.ItemDataRole.UserRole)], self._markierte()
+        m = QtWidgets.QMenu(self)
+        if len(markierte) > 1:
+            m.addAction(f"{len(markierte)} markierte vergleichen", lambda: self.vergleiche(markierte))
+        m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(e))
+        m.exec(self.uebersicht.viewport().mapToGlobal(punkt))
 
     def zeige_letzte(self) -> None:
         self._zu_projekt("")
@@ -1875,7 +2063,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if not self.speichere():  # Meldung steht schon da; bei der Reaktion bleiben, sonst ginge sie verloren
             QtCore.QTimer.singleShot(0, self, self._zeige_liste)
             return
-        self.e, self.projekt = None, kennung
+        war, self.e, self.projekt = self.e, None, kennung
+        if war and war.id not in self._treffer():  # stand nur als offene Reaktion in der gefilterten Liste
+            QtCore.QTimer.singleShot(0, self, self._zeige_liste)
         self.melde("")
         self._zeige()
         self._zeige_uebersicht()
@@ -1883,10 +2073,18 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.liste.setCurrentItem(None)
 
     def _aus_uebersicht(self, item) -> None:
-        e = self.journal.experimente[item.data(Qt.ItemDataRole.UserRole)]
-        if self._eintrag(e) is None:  # von der Suche ausgeblendet
-            self.suche.clear()
+        mod = Qt.KeyboardModifier
+        if QtWidgets.QApplication.keyboardModifiers() & (mod.ControlModifier | mod.ShiftModifier):
+            return  # nur markieren
+        self._oeffne(item.data(Qt.ItemDataRole.UserRole))
+
+    def _oeffne(self, kennung: str) -> None:
+        e = self.journal.experimente[kennung]
+        if self._eintrag(e) is None:  # von Suche oder Filter ausgeblendet
+            self.zeige_alle()
         self.liste.setCurrentItem(self._eintrag(e))
+        if self.e is e:
+            self.klicksperre.starte(self.seiten.widget(1))  # ein Doppelklick träfe sonst die eben geöffnete Reaktion
 
     @staticmethod
     def _beschrifte(item, e: Experiment) -> None:
@@ -1902,7 +2100,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         return None
 
     def _klappe(self, item, offen: bool) -> None:
-        if self.suche.text().strip():  # die Suche klappt nur vorübergehend auf
+        if self._gefiltert():  # Suche und Filter klappen nur vorübergehend auf
             return
         zu = set(einstellungen().value("zugeklappt", "").split())
         (zu.discard if offen else zu.add)(item.data(0, self.liste.PROJEKT))
@@ -1945,7 +2143,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         """Baum neu aufbauen und die Ordner bis ``projekt`` aufklappen, damit der neue Eintrag zu sehen ist."""
         zu = set(einstellungen().value("zugeklappt", "").split()) - {p.id for p in self.journal.pfad(projekt)}
         einstellungen().setValue("zugeklappt", " ".join(sorted(zu)))
-        self.suche.clear()
+        self._filter_aus()  # sonst verschwände der neue Eintrag, sobald man etwas anderes anklickt
         self._zeige_liste()
 
     # -------------------------------------------------------------- Projekte
@@ -1999,6 +2197,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if item and (nummer := item.data(0, self.liste.EXPERIMENT)):
             m = QtWidgets.QMenu(self)
             m.addAction("Duplizieren …", lambda: self.dupliziere(self.journal.experimente[nummer]))
+            m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
             m.exec(self.liste.viewport().mapToGlobal(punkt))
             return
         kennung = item.data(0, self.liste.PROJEKT) if item else None
@@ -2317,7 +2516,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         produkt = next((s.smiles for s in self.e.rows if s.role == kern.PRODUKT and s.smiles), "")
         if not self.messung.oeffne(p, self.e.analysen, produkt):
             self.seiten.setCurrentIndex(1)
-        self.klicksperre.starte()
+        self.klicksperre.starte(self.messung)
 
     def _zur_reaktion(self) -> None:
         if self.messung.speichere() or QtWidgets.QMessageBox.question(

@@ -841,8 +841,9 @@ def test_zuletzt_bearbeitet_beim_start(w, tmp_path):
         assert neu.e is None and u.isVisible() and u.count() == 15
         assert [u.item(i).text().split("\n")[0] for i in range(3)] == ["R3", "R16", "R15"]
         neu.suche.setText("R16")
-        u.itemClicked.emit(u.item(0))  # von der Suche ausgeblendet, öffnet trotzdem
-        assert neu.e.name == "R3" and neu.liste.currentItem() is neu._eintrag(neu.e)
+        assert u.count() == 1  # die Übersicht folgt der Suche
+        u.itemClicked.emit(u.item(0))
+        assert neu.e.name == "R16" and neu.liste.currentItem() is neu._eintrag(neu.e)
         neu.zeige_letzte()
         assert neu.e is None and u.isVisible()
         QtWidgets.QApplication.processEvents()

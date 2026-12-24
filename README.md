@@ -139,6 +139,12 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     keine, bleibt das Feld leer. Gibt es Vorstufen (Syntheseweg), stehen die Stufen untereinander, jede mit eigener Ausbeute;
     mit dem Haken lässt sich eine Stufe auslassen, wenn das Zwischenprodukt schon da ist. Es werden höchstens 10 Stufen geplant.
     **Anlegen** erzeugt je Stufe eine neue geplante Reaktion im Projekt der Vorlage; die Vorlagen bleiben unverändert.
+33. **Filter …** (neben der Struktursuche) sucht nach Eigenschaften, z. B. alle Reaktionen mit Pd-Katalysator und ab 70 %
+    Ausbeute: Ausbeute, NMR-Umsatz, enthaltener Stoff oder Element (mit Rolle), Temperatur, Datum. Alles Ausgefüllte muss
+    zutreffen, die Trefferzahl steht gleich im Fenster; zusammen mit Suchfeld, Status und Struktursuche. Bei mehreren
+    Produkten genügt eines. Ohne Angabe (z. B. keine Ausbeute) ist eine Reaktion kein Treffer. Bei der Temperatur zählt jede
+    im Feld genannte (RT = 20–25 °C), Zeitschritte zählen nicht. Bekannte Lösungsmittel und Kürzel wie DCM finden genau
+    diesen Stoff, sonst genügt ein Teil des Namens. **Filter aufheben** steht im gelben Kasten.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -161,6 +167,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `abgabe.py` „Fertig zum Abgeben?“, `massen.py` erwartete Massen, `nummern.py` Stoffnummern, `planen.py` Ansatz planen, `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `filter.py` Suche nach Eigenschaften (Dialog: `filterdialog.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `abgabe.py` „Fertig zum Abgeben?“, `massen.py` erwartete Massen, `nummern.py` Stoffnummern, `planen.py` Ansatz planen, `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

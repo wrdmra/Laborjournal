@@ -358,6 +358,7 @@ class Projekt:
     name: str
     eltern: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    nummern: dict[str, str] = field(default_factory=dict)  # Stoffnummern der Arbeit (nummern.py), zählen nur ganz oben
 
 
 @dataclass
@@ -469,9 +470,14 @@ class Experiment:
             e.nmr_umsatz = NmrUmsatz(**_bekannt(NmrUmsatz, e.nmr_umsatz))
         return e
 
-    def schema(self) -> str:
+    def schema(self, nummern: dict[str, str] | None = None) -> str:
         """Reaktionsschema als SVG; ``ValueError``, solange weder Edukt noch Produkt da ist."""
-        return schema.svg(self.rows, rechne(self.rows), self.temperatur, self.zeit)
+        je_zeile = []
+        if nummern:
+            from .nummern import nummer  # nummern.py baut auf diesem Modul auf
+
+            je_zeile = [nummer(nummern, r) for r in self.rows]
+        return schema.svg(self.rows, rechne(self.rows), self.temperatur, self.zeit, je_zeile)
 
 
 def vorschlag(e: Experiment) -> str:

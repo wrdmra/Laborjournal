@@ -541,3 +541,161 @@ def test_update(w, monkeypatch, tmp_path):
     warte(lambda: gestartet)
     assert not w.isVisible() and "/SILENT" in gestartet[0][1]
     assert kern.Journal(w.journal.ordner).experimente["LJ-001"].text == "noch nicht gespeichert"
+
+
+def test_periodensystem_lesbar(app, monkeypatch):
+    """Alle 118 Symbole passen in ihre festen 32×32-Felder (sonst zeigt Qt „…“)."""
+    from peakwerk import style
+    from peakwerk.mol.editor import EditorDialog
+
+    from PySide6 import QtGui
+
+    # ohne Anzeige kennt Qt keine Schrift: die von Windows laden, sonst ist jeder Knopf leer
+    if QtGui.QFontDatabase.addApplicationFont("C:/Windows/Fonts/segoeui.ttf") < 0:
+        pytest.skip("Schrift Segoe UI fehlt")
+    alt, schrift = app.styleSheet(), app.font()
+    app.setFont(QtGui.QFont("Segoe UI", 10))
+    app.setStyleSheet(style.SHEET + fenster.STIL)
+    gesehen = {}
+
+    def pruefe(d):
+        d.adjustSize()
+        d.grab()
+        for b in d.findChildren(QtWidgets.QToolButton):
+            bild = b.grab().toImage()
+            gesehen[b.text()] = bytes(bild.constBits())
+        return 0
+
+    try:
+        editor = EditorDialog(None)
+        monkeypatch.setattr(QtWidgets.QDialog, "exec", pruefe)
+        next(c for c in editor.findChildren(QtWidgets.QWidget) if hasattr(c, "_periodic_table"))._periodic_table()
+    finally:
+        app.setStyleSheet(alt)
+        app.setFont(schrift)
+    # abgeschnittene Knöpfe zeigen alle dasselbe „…“, lesbare sehen jeder anders aus
+    assert len(gesehen) == 118 and len(set(gesehen.values())) == 118, len(set(gesehen.values()))
+
+
+def test_deutscher_stoffname_ueber_wikidata(w):
+    abrufe = []
+
+    def netz(url):
+        abrufe.append(url)
+        if "wbsearchentities" in url:  # nur der genau passende Eintrag zählt
+            return json.dumps({"search": [{"id": "Q1", "match": {"text": "Essigsäureethylester"}},
+                                          {"id": "Q47512", "match": {"text": "essigsäure"}}]})
+        if "wbgetentities" in url:
+            assert url.endswith("ids=Q47512")
+            wert = lambda n: {"rank": "normal", "mainsnak": {"datavalue": {"value": n}}}  # noqa: E731
+            return json.dumps({"entities": {"Q47512": {"claims": {"P662": [wert("21980959"), wert("176")]}}}})
+        if "/name/" in url:
+            raise LookupError("nicht gefunden")
+        if "synonyms" in url:
+            return json.dumps({"InformationList": {"Information": [{"CID": 176, "Synonym": ["64-19-7"]}]}})
+        assert "/cid/176/" in url
+        return json.dumps({"PropertyTable": {"Properties": [{"CID": 176, "SMILES": "CC(=O)O", "Title": "Acetic Acid"}]}})
+
+    d = fenster.NeuDialog(w, kern.EDUKT, [])
+    d.fetch = netz
+    treffer = d._frage("Essigsäure", "name", None)
+    assert [(m.name, m.cid, m.cas, m.formula) for m in treffer] == [("Essigsäure", 176, "64-19-7", "C2H4O2")]
+    assert kern.deutsch_cid("Essig", netz) is None
+
+
+def test_spaete_antwort_nach_abbrechen(w, monkeypatch):
+    d = fenster.NeuDialog(w, kern.EDUKT, [])
+    geoeffnet = []
+    monkeypatch.setattr(d, "_dialog", geoeffnet.append)
+    d.reject()
+    d._gefunden("x", "name", [])
+    assert not geoeffnet
+
+
+def test_dc_und_zeitschritte_nur_auf_wunsch(w, monkeypatch):
+    w.neue_reaktion()
+    assert w.dc_teil.isHidden() and w.zeit_teil.isHidden() and w._ziel_dc.isHidden()
+    w.plus_zeit.click()
+    assert not w.zeit_teil.isHidden() and w.plus_zeit.isHidden() and not w.e.schritte
+    w.plus_dc.click()
+    assert not w.dc_teil.isHidden() and len(w.e.dc) == 1
+    w.protokoll.start()
+    mit = w.e
+    w.neue_reaktion()  # neue Reaktion: wieder schlank
+    assert w.dc_teil.isHidden() and w.zeit_teil.isHidden()
+    waehle(w, mit.id)  # mit Daten: immer sichtbar
+    assert not w.dc_teil.isHidden() and not w.zeit_teil.isHidden() and not w._ziel_zeit.isHidden()
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
+    w.dc._entferne(w.e.dc[0])
+    assert w.dc_teil.isHidden() and not w.plus_dc.isHidden()
+
+
+def test_sicherheit_eingeklappt_mit_warnung(w):
+    w.neue_reaktion()
+    w.tabelle.setze_ein(Stoff(name="Stoff-G", formula="CH4", signal="Gefahr", h="H225"), kern.EDUKT)
+    w.tabelle.setze_ein(Stoff(name="Stoff-U", formula="CH4"), kern.REAGENZ)
+    w.sicherheit.setText("Abzug <3")
+    kurz = w.sicher_kurz.text()
+    assert w.sicher_inhalt.isHidden() and "Gefahr" in kurz and "Ungeklärt" in kurz and "Abzug &lt;3" in kurz
+    w.sicher_knopf.click()
+    assert not w.sicher_inhalt.isHidden()
+
+
+def test_datei_auf_durchfuehrung_wird_angehaengt(w):
+    w.neue_reaktion()
+    daten = QtCore.QMimeData()
+    daten.setUrls([QtCore.QUrl.fromLocalFile(str(DATEN / "ir/aceton.jdx"))])
+    w.text.insertFromMimeData(daten)
+    assert [p.name for p in w.journal.dateien(w.e)] == ["aceton.jdx"] and w.text.toPlainText() == ""
+
+
+def test_riesiger_wecker_und_kaputte_dateien(w, tmp_path):
+    with pytest.raises(ValueError):
+        kern.lies_dauer("9999999999 d")
+    alt = kern.Schritt("x", start="2020-01-01T10:00:00+01:00", soll=10**15)  # schon so gespeichert: kein Absturz
+    assert not alt.abgelaufen()
+    w.neue_reaktion()
+    for name in ("kaputt.pdf", "kaputt.png"):
+        (tmp_path / name).write_bytes(b"nix")
+        w.haenge_an([tmp_path / name])
+        w.oeffne_datei(w.journal.daten(w.e) / name)
+        assert "nicht anzeigen" in w.messung.fehler.text()
+        w._zur_reaktion()
+
+
+def test_loeschen_mit_offener_pdf(w, tmp_path, monkeypatch):
+    from PySide6 import QtGui
+
+    pdf = tmp_path / "a.pdf"
+    schreiber = QtGui.QPdfWriter(str(pdf))
+    maler = QtGui.QPainter(schreiber)
+    maler.drawLine(0, 0, 100, 100)
+    maler.end()
+    del schreiber
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
+    w.neue_reaktion()
+    w.haenge_an([pdf])
+    w.oeffne_datei(w.journal.dateien(w.e)[0])
+    w.loesche()
+    assert w.e is None and not (w.journal.ordner / "Experimente/LJ-001").exists()
+    assert (w.journal.ordner / "Papierkorb/LJ-001/Daten/a.pdf").exists()
+
+
+def test_gesperrte_datei_laesst_alles_am_platz(w, tmp_path, monkeypatch):
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
+    (tmp_path / "a.txt").write_text("x")
+    w.neue_reaktion()
+    w.haenge_an([tmp_path / "a.txt"])
+    with open(w.journal.dateien(w.e)[0]):  # wie ein anderes Programm
+        w.loesche()
+    assert w.e is not None and w.journal.dateien(w.e) and not w.hinweis.isHidden()
+    assert not (w.journal.ordner / "Papierkorb/LJ-001").exists()
+
+
+def test_unlesbares_datum_sperrt_nicht_das_journal(w, tmp_path):
+    ordner = tmp_path / "alt/Experimente/LJ-001"
+    ordner.mkdir(parents=True)
+    (ordner / "reaktion.json").write_text('{"id": "LJ-001", "angelegt": ""}', encoding="utf-8")
+    assert w.oeffne_journal(tmp_path / "alt") and "LJ-001" in w.hinweis.text()
+    w.neue_reaktion()
+    assert w.e.id == "LJ-002"

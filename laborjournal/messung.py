@@ -131,7 +131,13 @@ class Messung(QtWidgets.QWidget):
 
         w = QtPdfWidgets.QPdfView()
         doc = QtPdf.QPdfDocument(w)
-        doc.load(str(pfad))
+        # aus dem Speicher laden: Qt hielte die Datei sonst offen, und Löschen scheiterte unter Windows
+        puffer = QtCore.QBuffer(doc)
+        puffer.setData(pfad.read_bytes())
+        puffer.open(QtCore.QIODevice.OpenModeFlag.ReadOnly)
+        doc.load(puffer)
+        if doc.error() != QtPdf.QPdfDocument.Error.None_:
+            self._melde(f"„{pfad.name}“ lässt sich nicht anzeigen (keine lesbare PDF-Datei).")
         w.setDocument(doc)
         w.setPageMode(w.PageMode.MultiPage)
         w.setZoomMode(w.ZoomMode.FitToWidth)
@@ -140,7 +146,10 @@ class Messung(QtWidgets.QWidget):
     def _bild(self, pfad: Path) -> QtWidgets.QWidget:
         w = QtWidgets.QScrollArea(alignment=QtCore.Qt.AlignmentFlag.AlignCenter)
         bild = QtWidgets.QLabel()
-        bild.setPixmap(QtGui.QPixmap.fromImage(lade_bild(pfad, 1600, 1600)))
+        foto = lade_bild(pfad, 1600, 1600)
+        if foto.isNull():
+            self._melde(f"„{pfad.name}“ lässt sich nicht anzeigen (keine lesbare Bilddatei).")
+        bild.setPixmap(QtGui.QPixmap.fromImage(foto))
         w.setWidget(bild)
         return w
 

@@ -453,6 +453,23 @@ def mit_schloss(s: Stoff | None) -> bool:
     return s is not None and s.role not in (kern.LOESUNGSMITTEL, kern.PRODUKT)
 
 
+def male_schloss(p: QtGui.QPainter, mitte: QtCore.QPointF, zu: bool, farbe: QtGui.QColor) -> None:
+    """Schlichtes einfarbiges Schloss; offen hängt der Bügel nur auf einer Seite."""
+    p.save()
+    p.setRenderHint(p.RenderHint.Antialiasing)
+    p.translate(mitte)
+    p.setPen(QtGui.QPen(farbe, 1.3))
+    p.setBrush(farbe if zu else Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QtCore.QRectF(-5, -1, 10, 8), 1.5, 1.5)
+    buegel = QtGui.QPainterPath(QtCore.QPointF(-3, -1))
+    buegel.lineTo(-3, -4)
+    buegel.arcTo(QtCore.QRectF(-3, -7, 6, 6), 180, -180)
+    buegel.lineTo(3, -1 if zu else -3.5)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(buegel)
+    p.restore()
+
+
 class Zellen(QtWidgets.QStyledItemDelegate):
     """Name über beliebig viele Zeilen mit den Stoffdaten darunter; Mengen als Eingabefelder."""
     UMBRUCH = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -509,8 +526,7 @@ class Zellen(QtWidgets.QStyledItemDelegate):
         else:
             r = self._feld(opt.rect)
             if index.column() == AEQ and mit_schloss(s):
-                p.setPen(QtGui.QColor(style.TEXT) if s.ref else blass)
-                p.drawText(QtCore.QRect(r.x(), r.y(), SCHLOSS, r.height()), Qt.AlignmentFlag.AlignCenter, "🔒" if s.ref else "🔓")
+                male_schloss(p, QtCore.QPointF(r.x() + SCHLOSS / 2, r.center().y()), s.ref, QtGui.QColor(style.MUTED))
                 r = r.adjusted(SCHLOSS, 0, 0, 0)
             if eintragbar(s, index.column()):
                 p.setRenderHint(p.RenderHint.Antialiasing)

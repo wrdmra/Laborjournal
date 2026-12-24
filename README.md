@@ -23,7 +23,7 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
 4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
    fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält
-   die Einheit, die im Feld steht. Das erste Edukt ist fest 1 Äquivalent (🔒; ein Klick auf 🔓 bei einem anderen Stoff setzt die 1 dorthin): Ändert sich seine Menge, rechnen sich die
+   die Einheit, die im Feld steht. Das erste Edukt ist fest 1 Äquivalent (geschlossenes Schloss; ein Klick auf das offene Schloss bei einem anderen Stoff setzt die 1 dorthin): Ändert sich seine Menge, rechnen sich die
    anderen Stoffe um. Weitere Edukte beginnen ebenfalls mit 1 Äquivalent. Beim Produkt ergibt die isolierte Masse die Ausbeute.
 5. **Lösungen** wie n-BuLi 2,5 M in Hexan: Doppelklick auf den Stoff, Konzentration und Lösungsmittel eintragen, dann
    die Äquivalente. Das nötige Volumen wird berechnet, und die Lösung wird beim nächsten Mal vorgeschlagen.

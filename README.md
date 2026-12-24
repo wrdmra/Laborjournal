@@ -118,6 +118,12 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Bilder → Eigene Aufnahmen). Der Knopf nennt, wie viele Fotos der letzten 24 Stunden noch nicht im Journal sind; Fotos
     anklicken und übernehmen kopiert sie in die offene Reaktion. Am iPhone unter Einstellungen → Kamera → Formate „Maximale
     Kompatibilität“ wählen, HEIC-Bilder lassen sich nicht anzeigen.
+29. **Mehr Filter …** (unter dem Status) sucht nach Eigenschaften, z. B. alle Reaktionen mit Pd-Katalysator und ab 70 %
+    Ausbeute: Ausbeute, NMR-Umsatz, enthaltener Stoff oder Element (mit Rolle), Temperatur, Datum. Alles Ausgefüllte muss
+    zutreffen, die Trefferzahl steht gleich im Fenster; zusammen mit Suchfeld, Status und Struktursuche. Bei mehreren
+    Produkten genügt eines. Ohne Angabe (z. B. keine Ausbeute) ist eine Reaktion kein Treffer. Bei der Temperatur zählt jede
+    im Feld genannte (RT = 20–25 °C), Zeitschritte zählen nicht. Bekannte Lösungsmittel und Kürzel wie DCM finden genau
+    diesen Stoff, sonst genügt ein Teil des Namens. **Filter aufheben** steht im gelben Kasten.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die
 theoretische Ausbeute.
@@ -140,6 +146,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `filter.py` Suche nach Eigenschaften (Fenster: `filterdialog.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

@@ -22,6 +22,8 @@ from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
 from . import __version__, auswerten, auswertung, bericht, dcplatte, fotos, kern, papierkorb, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from .filter import Kriterien, pruefung, worte
+from .filterdialog import FilterDialog
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1706,14 +1708,16 @@ class Hauptfenster(QtWidgets.QMainWindow):
         for s in kern.STATUS:
             self.statusfilter.addItem(f"Status: {s}", s)
         self.statusfilter.currentIndexChanged.connect(self._zeige_liste)
+        self.kriterien = Kriterien()  # laufende Suche nach Eigenschaften
         self.filterhinweis = QtWidgets.QWidget(objectName="filterhinweis")
         self.filterhinweis.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.filtertext = QtWidgets.QLabel(wordWrap=True)
         self.musterbild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         self.struktur_aus = ui.button("Struktursuche beenden", self.beende_struktursuche)
+        self.filter_aus = ui.button("Filter aufheben", self.hebe_filter_auf)
         kasten = QtWidgets.QVBoxLayout(self.filterhinweis)
         kasten.setContentsMargins(8, 8, 8, 8)
-        for w in (self.filtertext, self.musterbild, self.struktur_aus, ui.button("Alle anzeigen", self.zeige_alle)):
+        for w in (self.filtertext, self.musterbild, self.struktur_aus, self.filter_aus, ui.button("Alle anzeigen", self.zeige_alle)):
             kasten.addWidget(w)
         self.filterhinweis.hide()
         self.liste = Projektbaum()
@@ -1730,6 +1734,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addLayout(zeile(self.suche, ui.button("Struktursuche", self.struktursuche,
                                                   "Zeichne ein Molekül und finde alle Reaktionen, in denen es vorkommt.")))
         lay.addWidget(self.statusfilter)
+        lay.addWidget(ui.button("Mehr Filter …", self.mehr_filter, "Nach Ausbeute, Stoff, Element, Temperatur, Datum … suchen"))
         lay.addWidget(self.filterhinweis)
         lay.addWidget(ui.button("Zuletzt bearbeitet", self.zeige_letzte, "Übersicht der letzten Reaktionen"))
         lay.addWidget(ui.button("Neues Projekt …", self.neues_projekt))
@@ -2008,17 +2013,18 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     # -------------------------------------------------------------- Suchen und Filtern
     def _gefiltert(self) -> bool:
-        return bool(self.suche.text().strip() or self.statusfilter.currentData() or self.struktur)
+        return bool(self.suche.text().strip() or self.statusfilter.currentData() or self.struktur or self.kriterien != Kriterien())
 
-    def _treffer(self) -> dict[str, tuple[bool, str]]:
-        """Nummern der Reaktionen, die zu Text, Status und Struktur passen; dazu ``(genaues Molekül, Angabe zur Struktur)``."""
+    def _treffer(self, kriterien: Kriterien | None = None) -> dict[str, tuple[bool, str]]:
+        """Nummern der Reaktionen, die zu Text, Status, Eigenschaften und Struktur passen; dazu ``(genaues Molekül, Angabe zur Struktur)``."""
         j, begriff, status = self.journal, self.suche.text().strip().lower(), self.statusfilter.currentData()
+        eigenschaften = pruefung(self.kriterien if kriterien is None else kriterien)
         treffer = {}
         for e in j.experimente.values():
             if status and e.status != status or begriff and begriff not in " ".join(
                     (e.id, kern.anzeigename(e, ""), e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
                      *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)),
-                     *(p.name for p in j.pfad(e.projekt)))).lower():
+                     *(p.name for p in j.pfad(e.projekt)))).lower() or not eigenschaften(e):
                 continue
             if fund := suche.finde(self.struktur, e) if self.struktur else (False, ""):
                 treffer[e.id] = fund
@@ -2026,7 +2032,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _filter_aus(self) -> None:
         """Alles zurücksetzen, ohne die Liste neu aufzubauen."""
-        self.struktur = ""
+        self.struktur, self.kriterien = "", Kriterien()
         for w in (self.suche, self.statusfilter):
             w.blockSignals(True)
         self.suche.clear()
@@ -2042,24 +2048,48 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if (m := zeichne(self, self.struktur, suchen=True)) is None:
             return
         self.struktur = m.smiles
+        self._zeige_ergebnis()
+
+    def _zeige_ergebnis(self) -> None:
         if self.e:
             self._zu_projekt("")  # Ergebnis steht in der Übersicht über alle Projekte
         self.projekt = ""
+        self._zeige_liste()
+
+    def mehr_filter(self) -> None:
+        self.setFocus()  # offene Zelle übernehmen, damit sie mitgezählt wird
+        dazu = self._filterworte(Kriterien())
+        d = FilterDialog(self, self.kriterien, lambda k: len(self._treffer(k)), ", ".join(dazu))
+        if not d.exec():
+            return
+        self.kriterien = d.kriterien
+        if self.kriterien == Kriterien():
+            self._zeige_liste()
+        else:
+            self._zeige_ergebnis()
+
+    def hebe_filter_auf(self) -> None:
+        self.kriterien = Kriterien()
         self._zeige_liste()
 
     def beende_struktursuche(self) -> None:
         self.struktur = ""
         self._zeige_liste()
 
-    def _zeige_filterhinweis(self, anzahl: int) -> None:
+    def _filterworte(self, kriterien: Kriterien) -> list[str]:
+        """Wonach gefiltert ist, in Worten."""
         status = self.statusfilter.currentData()
-        was = [*(["Struktursuche läuft"] if self.struktur else []), *([f"Status „{status}“"] if status else []),
-               *([f"Text „{self.suche.text().strip()}“"] if self.suche.text().strip() else [])]
+        return [*(["Struktursuche läuft"] if self.struktur else []), *([f"Status „{status}“"] if status else []),
+                *([f"Text „{self.suche.text().strip()}“"] if self.suche.text().strip() else []), *worte(kriterien)]
+
+    def _zeige_filterhinweis(self, anzahl: int) -> None:
+        was = self._filterworte(self.kriterien)
         self.filterhinweis.setVisible(bool(was))
         self.filtertext.setText(f"<b>Gefiltert:</b> {html.escape(', '.join(was))}<br>"
                                 f"{anzahl} von {len(self.journal.experimente)} Reaktionen passen")
         for w in (self.musterbild, self.struktur_aus):
             w.setVisible(bool(self.struktur))
+        self.filter_aus.setVisible(self.kriterien != Kriterien())
         if self.struktur:
             self.musterbild.setPixmap(strukturbild(self.struktur, 200, 90))
 

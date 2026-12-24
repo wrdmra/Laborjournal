@@ -793,3 +793,59 @@ def test_mehrere_ordner_auf_einmal(w, tmp_path, monkeypatch):
     w.analytik._ordner()
     assert [p.name for p in w.journal.dateien(w.e)] == ["DA14_10", "DA14_12"]
     assert Path(fenster.einstellungen().value("messordner")) == tmp_path / "DA14"
+
+
+def test_projekt_anklicken_schliesst_die_reaktion(w):
+    a, b = kern.Projekt("A"), kern.Projekt("B")
+    w.journal.projekte += [a, b]
+    w.neue_reaktion(a.id)
+    w.neue_reaktion(b.id)
+    w.titel.setText("Zweite")
+    knoten = lambda name: w.liste.findItems(name, QtCore.Qt.MatchFlag.MatchExactly)[0]  # noqa: E731
+    zeilen = lambda: [w.uebersicht.item(i).text().split("\n")[1] for i in range(w.uebersicht.count())]  # noqa: E731
+
+    w.liste.setCurrentItem(knoten("A"))
+    assert w.e is None and w.status.isHidden() and w.titel.isHidden() and w.kopftitel.text() == "A"
+    warte(lambda: zeilen() == ["LJ-001 · Geplant"] and w.liste.currentItem() is knoten("A"))
+    w.status.setCurrentText("Fehlgeschlagen")
+    assert {e.status for e in w.journal.experimente.values()} == {"Geplant"}
+    assert w.journal.experimente["LJ-002"].name == "Zweite"  # Eingaben sind gespeichert
+
+    from PySide6 import QtTest
+
+    w.zeige_letzte()
+    u = w.uebersicht
+    zeile = next(u.item(i) for i in range(2) if "LJ-002" in u.item(i).text())
+    QtTest.QTest.mouseClick(u.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=u.visualItemRect(zeile).center())
+    assert w.e.id == "LJ-002" and not w.status.isHidden() and w.titel.text() == "Zweite"
+    w.liste.collapseItem(knoten("B"))  # Zuklappen lässt die Reaktion offen
+    QtWidgets.QApplication.processEvents()
+    assert w.e.id == "LJ-002"
+
+
+def test_zuletzt_bearbeitet_beim_start(w, tmp_path):
+    import os
+
+    p = kern.Projekt("A")
+    w.journal.projekte.append(p)
+    w.journal.speichere_projekte()
+    for i in range(17):
+        e = w.journal.neu(f"R{i}", p.id)
+        os.utime(w.journal.daten(e).parent / "reaktion.json", (1e9 + (i == 3) * 1e6 + i,) * 2)
+    w.close()
+    w._sperre.unlock()
+    neu = fenster.Hauptfenster(tmp_path / "journal")
+    neu.show()
+    try:
+        u = neu.uebersicht
+        assert neu.e is None and u.isVisible() and u.count() == 15
+        assert [u.item(i).text().split("\n")[0] for i in range(3)] == ["R3", "R16", "R15"]
+        neu.suche.setText("R16")
+        u.itemClicked.emit(u.item(0))  # von der Suche ausgeblendet, öffnet trotzdem
+        assert neu.e.name == "R3" and neu.liste.currentItem() is neu._eintrag(neu.e)
+        neu.zeige_letzte()
+        assert neu.e is None and u.isVisible()
+        QtWidgets.QApplication.processEvents()
+        assert neu.e is None and neu.liste.currentItem() is None
+    finally:
+        neu.close()

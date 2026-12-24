@@ -457,6 +457,13 @@ class Journal:
         self._merke_stand(e)
         write_text(self._basis / e.id / "reaktion.json", json.dumps(asdict(e), ensure_ascii=False, indent=1))
 
+    def geaendert(self, e: Experiment) -> datetime:
+        """Zeitpunkt der letzten Änderung."""
+        try:
+            return datetime.fromtimestamp((self._basis / e.id / "reaktion.json").stat().st_mtime)
+        except OSError:  # Datei gerade nicht erreichbar (Cloud-Abgleich)
+            return datetime.fromisoformat(e.angelegt)
+
     # -------------------------------------------------------------- frühere Stände
     def staende(self, e: Experiment) -> list[Path]:
         """Frühere Stände, neuester zuerst; der Dateiname ist der Zeitpunkt des Standes."""

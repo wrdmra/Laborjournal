@@ -43,6 +43,10 @@ QPushButton#plus:hover { background: #e8e7e2; }
 QWidget#sprung { background: #ffffff; border-bottom: 1px solid #ebe9e4; }
 QPushButton#sprungziel { border: none; background: transparent; color: #6b6a66; padding: 3px 8px; }
 QPushButton#sprungziel:hover { color: #111111; background: #efeee9; }
+QLabel#kopftitel { font-size: 15pt; font-weight: 600; color: #111111; padding: 5px 7px; }
+QListWidget#uebersicht { border: none; background: #ffffff; padding: 8px 12px; }
+QListWidget#uebersicht::item { border-bottom: 1px solid #ebe9e4; padding: 8px; color: #111111; }
+QListWidget#uebersicht::item:hover, QListWidget#uebersicht::item:selected { background: #f6f5f1; }
 QListWidget#bilder { border: none; background: transparent; }
 QTableWidget#literatur { border: none; background: transparent; }
 /* Sonst bleibt in den 32×32-Feldern des Periodensystems wegen des Innenabstands nur „…“ */
@@ -856,6 +860,39 @@ class Schema(QtWidgets.QWidget):
                                                                  (self.height() - g.height()) / 2), g))
 
 
+class Uebersicht(QtWidgets.QListWidget):
+    """Reaktionen mit kleinem Schema untereinander; ein Klick öffnet sie."""
+    BILD = QtCore.QSize(260, 76)
+
+    def __init__(self) -> None:
+        super().__init__(objectName="uebersicht", iconSize=self.BILD, verticalScrollMode=self.ScrollMode.ScrollPerPixel)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def zeige(self, eintraege: list[tuple[Experiment, str]]) -> None:
+        self.clear()
+        for e, text in eintraege:
+            item = QtWidgets.QListWidgetItem(self._bild(e), text, self)
+            item.setData(Qt.ItemDataRole.UserRole, e.id)
+
+    def _bild(self, e: Experiment) -> QtGui.QIcon:
+        bild = QtGui.QPixmap(self.BILD * 2)  # doppelt so fein für hochauflösende Bildschirme
+        bild.setDevicePixelRatio(2)
+        bild.fill(Qt.GlobalColor.transparent)
+        try:
+            r = QtSvg.QSvgRenderer(QtCore.QByteArray(e.schema().encode()))
+        except ValueError:  # noch keine Stoffe
+            return QtGui.QIcon(bild)
+        g = QtCore.QSizeF(r.defaultSize())
+        if g.width() > self.BILD.width() or g.height() > self.BILD.height():
+            g.scale(QtCore.QSizeF(self.BILD), Qt.AspectRatioMode.KeepAspectRatio)
+        maler = QtGui.QPainter(bild)
+        r.render(maler, QtCore.QRectF(QtCore.QPointF((self.BILD.width() - g.width()) / 2, (self.BILD.height() - g.height()) / 2), g))
+        maler.end()
+        icon = QtGui.QIcon(bild)
+        icon.addPixmap(bild, QtGui.QIcon.Mode.Selected)  # sonst blau eingefärbt
+        return icon
+
+
 # ------------------------------------------------------------------ Protokoll mit Timer
 class Auswahl(QtWidgets.QComboBox):
     def wheelEvent(self, e) -> None:
@@ -1362,6 +1399,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.resize(1440, 900)
         self.journal: Journal | None = None
         self.e: Experiment | None = None
+        self.projekt = ""  # ohne offene Reaktion: angezeigtes Projekt, leer = zuletzt bearbeitete Reaktionen
         self._laedt = False
         self._ungespeichert = False
         self._molekuele_ungespeichert = False
@@ -1383,6 +1421,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(links)
         lay.addWidget(QtWidgets.QLabel("Laborjournal", objectName="brand"))
         lay.addWidget(self.suche)
+        lay.addWidget(ui.button("Zuletzt bearbeitet", self.zeige_letzte, "Übersicht der letzten Reaktionen"))
         lay.addWidget(ui.button("Neues Projekt …", self.neues_projekt))
         lay.addWidget(self.liste, 1)
         lay.addWidget(self.backup_status)
@@ -1393,6 +1432,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         # Mitte
         self.titel = QtWidgets.QLineEdit(objectName="titel", placeholderText="Name des Experiments")
+        self.kopftitel = QtWidgets.QLabel(objectName="kopftitel")
         self.status = Auswahl()
         self.status.addItems(kern.STATUS)
         self.gespeichert = QtWidgets.QLabel(objectName="muted")
@@ -1469,18 +1509,26 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addStretch(1)
         spruenge.addStretch(1)
         seite.setWidget(blatt)
-        leer = QtWidgets.QLabel("Keine Reaktion geöffnet.\nLinks ein Projekt anlegen und mit „+“ Unterprojekte und Reaktionen einfügen.",
+        leer = QtWidgets.QLabel("Noch keine Reaktion.\nLinks ein Projekt anlegen und mit „+“ Unterprojekte und Reaktionen einfügen.",
                                 objectName="dropTitle", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.uebersicht = Uebersicht()
+        self.uebersicht.itemClicked.connect(self._aus_uebersicht)
+        self.uebersicht.itemActivated.connect(self._aus_uebersicht)  # Eingabetaste
+        self.start = QtWidgets.QStackedWidget()
+        self.start.addWidget(leer)
+        self.start.addWidget(self.uebersicht)
         self.seiten = QtWidgets.QStackedWidget()
-        self.seiten.addWidget(leer)
+        self.seiten.addWidget(self.start)
         self.seiten.addWidget(seite)
         self.klicksperre = Klicksperre(self)
         self.messung = None  # Seite 2, entsteht beim ersten Öffnen einer Messung (Startzeit)
         kopf = QtWidgets.QWidget(objectName="header")
         lay = QtWidgets.QHBoxLayout(kopf)
         lay.addWidget(self.titel, 1)
+        lay.addWidget(self.kopftitel, 1)
         duplizieren = ui.button("Duplizieren …", lambda: self.dupliziere(self.e), "Diese Reaktion als neuen Ansatz anlegen")
         self.braucht_e.append(duplizieren)
+        self._nur_mit_e = (self.titel, self.status, self.gespeichert, duplizieren)
         for w in (self.gespeichert, self.status, duplizieren, menue):
             lay.addWidget(w)
         mitte = QtWidgets.QWidget(objectName="main")
@@ -1567,7 +1615,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self._sperre.unlock()
         self._sperre = sperre
         einstellungen().setValue("journal", str(ordner))
-        self.e = None
+        self.e, self.projekt = None, ""
         self.suche.clear()
         self._zeige_liste()
         self._zeige()
@@ -1604,6 +1652,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 item.setFont(0, schrift)
                 plus = QtWidgets.QToolButton(text="+", toolTip="Reaktion oder Unterprojekt hinzufügen",
                                              accessibleName=f"In {p.name} hinzufügen")
+                plus.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Fokus darauf gälte als Klick aufs Projekt; Tastatur: Menü der Zeile
                 plus.clicked.connect(lambda: self._neu_menue(p).exec(plus.mapToGlobal(plus.rect().bottomLeft())))
                 baum.setItemWidget(item, 1, plus)
                 knoten[p.id] = item
@@ -1621,7 +1670,45 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 baum.setCurrentItem(item)
         for kennung, item in knoten.items():
             item.setExpanded(bool(begriff) or kennung not in zu)
+        if self.e is None and self.projekt in knoten:
+            baum.setCurrentItem(knoten[self.projekt])
         baum.blockSignals(False)
+        if self.e is None:
+            self._zeige_uebersicht()
+
+    def _zeige_uebersicht(self) -> None:
+        j = self.journal
+        weg = j.pfad(self.projekt)
+        self.kopftitel.setText(" / ".join(p.name for p in weg) or "Zuletzt bearbeitet")
+        zeiten = {e.id: j.geaendert(e) for e in j.experimente.values()}
+        treffer = sorted((e for e in j.experimente.values() if not weg or weg[-1] in j.pfad(e.projekt)),
+                         key=lambda e: zeiten[e.id], reverse=True)
+        self.uebersicht.zeige([(e, "\n".join((e.name or "Ohne Namen", f"{e.id} · {e.status}",
+                                              " · ".join([*filter(None, [" / ".join(p.name for p in j.pfad(e.projekt))]),
+                                                          f"geändert {zeiten[e.id]:%d.%m.%Y %H:%M}"]))))
+                               for e in (treffer if weg else treffer[:15])])
+        self.start.setCurrentIndex(int(bool(treffer)))
+
+    def zeige_letzte(self) -> None:
+        self._zu_projekt("")
+
+    def _zu_projekt(self, kennung: str) -> None:
+        """Reaktion schließen und die Übersicht zeigen; was offen war, lässt sich danach nicht mehr versehentlich ändern."""
+        if not self.speichere():  # Meldung steht schon da; bei der Reaktion bleiben, sonst ginge sie verloren
+            QtCore.QTimer.singleShot(0, self, self._zeige_liste)
+            return
+        self.e, self.projekt = None, kennung
+        self.melde("")
+        self._zeige()
+        self._zeige_uebersicht()
+        if not kennung:
+            self.liste.setCurrentItem(None)
+
+    def _aus_uebersicht(self, item) -> None:
+        e = self.journal.experimente[item.data(Qt.ItemDataRole.UserRole)]
+        if self._eintrag(e) is None:  # von der Suche ausgeblendet
+            self.suche.clear()
+        self.liste.setCurrentItem(self._eintrag(e))
 
     @staticmethod
     def _beschrifte(item, e: Experiment) -> None:
@@ -1645,6 +1732,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _gewaehlt(self, item) -> None:
         kennung = item.data(0, self.liste.EXPERIMENT) if item is not None else None
+        if item is not None and not kennung:
+            self._zu_projekt(item.data(0, self.liste.PROJEKT))
+            return
         if not kennung or (ziel := self.journal.experimente[kennung]) is self.e:
             return
         if not self.speichere():  # Meldung steht schon da; beim alten Experiment bleiben, sonst ginge es verloren
@@ -1757,7 +1847,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             except OSError as err:
                 self.melde(f"Nicht gelöscht, eine Datei ist noch in einem anderen Programm geöffnet:\n{err}")
                 return
-            self.e, self._ungespeichert = None, False
+            self.e, self.projekt, self._ungespeichert = None, "", False
             self._zeige_liste()
             self._zeige()
 
@@ -1771,6 +1861,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.seiten.widget(1).verticalScrollBar().setValue(0)
         for w in (self.titel, self.status, *self.braucht_e):
             w.setEnabled(e is not None)
+        for w in self._nur_mit_e:
+            w.setVisible(e is not None)
+        self.kopftitel.setVisible(e is None)
         self.titel.setText(e.name if e else "")
         self.gespeichert.setText("")
         if e:

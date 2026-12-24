@@ -3,7 +3,6 @@ name: Windows-Build
 on:
   push:
     branches: [main, "claude/**"]
-    tags: ["v*"]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
@@ -56,13 +55,38 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc /DVersion=$v tools\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+      - name: Installieren und über das laufende Programm aktualisieren
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          function Installiere($alt) {
+            $p = Start-Process dist/laborjournal-setup.exe "/SILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
+            $null = $p.Handle  # sonst fehlt der ExitCode; -Wait würde auch auf das gestartete Programm warten
+            $p.WaitForExit()
+            if ($p.ExitCode -ne 0) { throw "Installer endete mit $($p.ExitCode)" }
+            Start-Sleep 15
+            $neu = Get-Process laborjournal -ErrorAction SilentlyContinue
+            if (@($neu).Count -ne 1 -or $neu.Id -eq $alt) { throw "Programm nach der Installation nicht (neu) gestartet" }
+            "läuft: $($neu.Path)"
+            return $neu.Id
+          }
+          $id = Installiere 0 | Select-Object -Last 1
+          Installiere $id
+          Stop-Process -Name laborjournal
       - uses: actions/upload-artifact@v4
         with:
           name: laborjournal-setup
           retention-days: 7
           path: dist/laborjournal-setup.exe
-      - name: Release (bei Tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/laborjournal-setup.exe
+      - name: Release (neue Version in main)
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "v" + (python -c "import laborjournal; print(laborjournal.__version__)")
+          $da = gh release list --limit 100 --json tagName --jq ".[].tagName"
+          if ($LASTEXITCODE -ne 0) { throw "Releases nicht lesbar" }
+          if ($da -contains $v) { "$v ist schon veröffentlicht"; exit 0 }
+          gh release create $v dist/laborjournal-setup.exe --target $env:GITHUB_SHA --title "Laborjournal $v" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "Release fehlgeschlagen" }

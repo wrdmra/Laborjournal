@@ -36,3 +36,5 @@ Name: "{autodesktop}\Laborjournal"; Filename: "{app}\laborjournal.exe"; Tasks: d
 
 [Run]
 Filename: "{app}\laborjournal.exe"; Description: "Laborjournal starten"; Flags: nowait postinstall skipifsilent
+; Update aus dem Programm heraus: danach von selbst wieder starten
+Filename: "{app}\laborjournal.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent

@@ -6,8 +6,10 @@ Struktureditor, Ansatzrechnung und Spektrenansichten sind Bausteine aus dem Quel
 
 ## Installieren
 
-`laborjournal-setup.exe` aus dem letzten Lauf von **Actions → Windows-Build** (Artefakt `laborjournal-setup`) oder aus
-einem Release starten. Weitere Programme sind nicht nötig.
+`laborjournal-setup.exe` von der Seite **Releases** starten. Weitere Programme sind nicht nötig.
+
+Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nach einer neueren Version und zeigt links unten
+**Auf Version … aktualisieren**. Von Hand geht es über **Menü → Nach Updates suchen**. Das Repository muss dafür öffentlich sein.
 
 ## Bedienung
 
@@ -67,5 +69,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `bericht.py` Export, `gefahren.py` H- und P-Sätze, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
-`vendor/peakwerk`; dort nichts ändern. Release: Version in `laborjournal/__init__.py`, dann Tag `v…`.
+`kern.py` Daten und Ablage, `bericht.py` Export, `gefahren.py` H- und P-Sätze, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`vendor/peakwerk`; dort nichts ändern. Release: Version in
+`laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

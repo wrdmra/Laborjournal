@@ -502,3 +502,42 @@ def test_foto_und_fruehere_staende(w, monkeypatch):
     bericht.schreibe_word(w.e, w.journal.dateien(w.e), ziel)
     import zipfile
     assert sum(n.startswith("word/media/") for n in zipfile.ZipFile(ziel).namelist()) == 1
+
+
+def test_update(w, monkeypatch, tmp_path):
+    import hashlib
+    import io
+
+    from laborjournal import update
+
+    inhalt = b"installer"
+    release = {"tag_name": "v99.10.0", "assets": [{
+        "name": update.DATEI, "digest": "sha256:" + hashlib.sha256(inhalt).hexdigest(),
+        "browser_download_url": update.HERKUNFT + "v99.10.0/" + update.DATEI}]}
+    antwort = lambda url: json.dumps(release)  # noqa: E731
+    assert update.suche(antwort, "99.10.0") is None and update.suche(antwort, "99.9.1").version == "99.10.0"
+    release["assets"][0]["browser_download_url"] = "https://example.org/x.exe"
+    with pytest.raises(ConnectionError):
+        update.suche(antwort, "1.0")
+    release["assets"][0]["browser_download_url"] = update.HERKUNFT + "x"
+    monkeypatch.setattr(update.tempfile, "gettempdir", lambda: str(tmp_path))
+    u = update.suche(antwort, "1.0")
+    with pytest.raises(ConnectionError):
+        update.lade(u, lambda *a, **k: io.BytesIO(b"kaputt"))
+    assert not list((tmp_path / "laborjournal-update").iterdir())
+    assert update.lade(u, lambda *a, **k: io.BytesIO(inhalt)).read_bytes() == inhalt
+
+    gestartet = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(update, "lade", lambda u: tmp_path / "setup.exe")
+    monkeypatch.setattr(fenster.QtCore.QProcess, "startDetached", lambda *a: gestartet.append(a) or (True, 1))
+    w.neue_reaktion()
+    w.text.setPlainText("noch nicht gespeichert")
+    w.fetch = antwort
+    w.suche_update()
+    warte(lambda: w._update)
+    assert w.update_knopf.isVisible() and not gestartet  # erst auf Klick
+    w.update_knopf.click()
+    warte(lambda: gestartet)
+    assert not w.isVisible() and "/SILENT" in gestartet[0][1]
+    assert kern.Journal(w.journal.ordner).experimente["LJ-001"].text == "noch nicht gespeichert"

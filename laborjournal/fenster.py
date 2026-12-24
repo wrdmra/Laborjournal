@@ -19,7 +19,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import bericht, gefahren, kern
+from . import __version__, bericht, gefahren, kern, update
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1296,6 +1296,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(ui.button("Neues Projekt …", self.neues_projekt))
         lay.addWidget(self.liste, 1)
         lay.addWidget(self.backup_status)
+        self.update_knopf = ui.button("", self.aktualisiere, primary=True)
+        self.update_knopf.hide()
+        self._update: update.Update | None = None
+        lay.addWidget(self.update_knopf)
 
         # Mitte
         self.titel = QtWidgets.QLineEdit(objectName="titel", placeholderText="Name des Experiments")
@@ -1434,6 +1438,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.addAction("Backup wiederherstellen …", self.stelle_her)
         m.addSeparator()
         m.addAction("Journal-Ordner öffnen …", self.waehle_journal)
+        m.addAction(f"Nach Updates suchen (Version {__version__})", lambda: self.suche_update(True))
         m.addSeparator()
         self.braucht_e.append(m.addAction("Reaktion löschen …", self.loesche))
         return m
@@ -1950,6 +1955,45 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         self._zeige_liste()
         self._zeige()
+
+    # -------------------------------------------------------------- Update
+    def suche_update(self, gefragt: bool = False) -> None:
+        """Beim Start still; auf Wunsch (``gefragt``) mit Antwort in jedem Fall."""
+        fetch = self.fetch
+        ui.background(self, lambda: update.suche(fetch, __version__), lambda r: self._update_da(r, gefragt))
+
+    def _update_da(self, ergebnis, gefragt: bool) -> None:
+        if isinstance(ergebnis, update.Update):
+            self._update = ergebnis
+            self.update_knopf.setText(f"Auf Version {ergebnis.version} aktualisieren")
+            self.update_knopf.show()
+            if gefragt:
+                self.aktualisiere()
+        elif gefragt:
+            text = (f"Version {__version__} ist aktuell." if ergebnis is None
+                    else "Bei GitHub ist keine veröffentlichte Version zu finden." if isinstance(ergebnis, LookupError)
+                    else f"Die Suche nach Updates hat nicht geklappt: {ergebnis}")
+            QtWidgets.QMessageBox.information(self, "Laborjournal", text)
+
+    def aktualisiere(self) -> None:
+        u = self._update
+        if not self.update_knopf.isEnabled() or QtWidgets.QMessageBox.question(
+                self, "Update", f"Version {u.version} laden und installieren?\n\nDas Programm schließt sich kurz und startet dann neu. "
+                "Deine Reaktionen bleiben unverändert.") != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.update_knopf.setEnabled(False)
+        self.update_knopf.setText("Update wird geladen …")
+        ui.background(self, lambda: update.lade(u), self._installiere)
+
+    def _installiere(self, datei) -> None:
+        self.update_knopf.setEnabled(True)
+        self.update_knopf.setText(f"Auf Version {self._update.version} aktualisieren")
+        if isinstance(datei, Exception):
+            melde(self, f"Das Update ließ sich nicht laden:\n{datei}")
+            return
+        os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # sonst hielte sich das neu gestartete Programm für einen Teil des alten
+        if self.close() and not QtCore.QProcess.startDetached(str(datei), ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])[0]:
+            melde(None, f"Der Installer ließ sich nicht starten. Er liegt hier:\n{datei}")
 
     # -------------------------------------------------------------- Bericht
     def exportiere(self, endung: str) -> None:

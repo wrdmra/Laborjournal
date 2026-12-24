@@ -767,9 +767,7 @@ def test_doppelklick_trifft_nichts_auf_der_neuen_seite(w):
     klick = lambda: QtTest.QTest.mouseClick(knopf, QtCore.Qt.MouseButton.LeftButton)  # noqa: E731
     klick()
     assert not klicks
-    QtTest.QTest.qWait(QtWidgets.QApplication.doubleClickInterval() + 200)
-    klick()
-    assert klicks
+    warte(lambda: klick() or klicks)  # die Sperre endet, nachdem die Seite gezeichnet ist
 
 
 def test_mehrere_ordner_auf_einmal(w, tmp_path, monkeypatch):

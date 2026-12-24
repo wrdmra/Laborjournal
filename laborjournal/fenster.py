@@ -1434,7 +1434,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.messung.zurueck.connect(self._zur_reaktion)
             self.seiten.addWidget(self.messung)
         self.seiten.setCurrentWidget(self.messung)
-        if not self.messung.oeffne(p, " – ".join(x for x in (self.e.analysen.get(p.name), p.name) if x)):
+        if not self.messung.oeffne(p, self.e.analysen):
             self.seiten.setCurrentIndex(1)
 
     def _zur_reaktion(self) -> None:

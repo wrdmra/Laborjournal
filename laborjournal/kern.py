@@ -206,6 +206,9 @@ class Experiment:
 
 
 # ------------------------------------------------------------------ Ablage
+NMR_AUSWERTUNG = "NMR gemeinsam.aprog"  # eine Auswertung für alle NMR-Spektren einer Reaktion
+
+
 class Journal:
     def __init__(self, ordner: Path) -> None:
         self.ordner = Path(ordner)
@@ -326,6 +329,8 @@ class Journal:
         auswertung = self._basis / e.id / "Auswertung" / f"{datei.name}.aprog"
         if auswertung.exists():
             shutil.move(auswertung, korb / auswertung.name)
+        elif (nmr := auswertung.with_name(NMR_AUSWERTUNG)).exists():
+            shutil.copy2(nmr, korb)  # gilt für alle NMR-Spektren; beim nächsten Speichern fehlt das entfernte darin
         e.analysen.pop(datei.name, None)
 
 

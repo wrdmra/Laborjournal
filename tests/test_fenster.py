@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 from PySide6 import QtCore, QtWidgets
@@ -31,20 +32,27 @@ def w(app, tmp_path):
     w.close()
 
 
-def test_ablauf_mit_automatischem_speichern(w, tmp_path):
+def test_ablauf_mit_automatischem_speichern(w, tmp_path, monkeypatch):
     w.neue_reaktion()
     w.titel.setText("Oxidation")
-    m = w.molekuele
-    m.fetch = lambda url: json.dumps(SYN if "synonyms" in url else PROPS)
-    m.eingabe.setText("64-17-5")
-    m.suche()
-    warte(lambda: m.stoffe)
-    assert (m.stoffe[0].name, m.stoffe[0].cas) == ("Ethanol", "64-17-5")
-
-    # aus der Molekülliste auf „Edukte“ ziehen, dann Masse in die Zelle eintragen
     t = w.tabelle
-    assert t.dropMimeData(t.topLevelItem(0), -1, m.liste.mimeData([m.liste.item(0)]), QtCore.Qt.DropAction.CopyAction)
-    warte(lambda: t.rows)
+
+    def suche(d):  # „+ Edukt“: CAS-Nummer eingeben und suchen
+        d.fetch = lambda url: json.dumps(SYN if "synonyms" in url else PROPS)
+        d.eingabe.setText("64-17-5")
+        d.suche()
+        warte(lambda: d.stoff)
+        return True
+
+    with monkeypatch.context() as m:
+        m.setattr(fenster.NeuDialog, "exec", suche)
+        t.itemWidget(t.topLevelItem(0), 0).findChild(QtWidgets.QPushButton).click()
+    assert (t.rows[0].name, t.rows[0].cas, t.rows[0].role, t.rows[0].ref) == ("Ethanol", "64-17-5", kern.EDUKT, True)
+    # ins Lösungsmittel ziehen und zurück
+    for gruppe, rolle in ((3, kern.LOESUNGSMITTEL), (0, kern.EDUKT)):
+        zeile = next(t.topLevelItem(g).child(0) for g in range(5) if t.topLevelItem(g).childCount())
+        assert t.dropMimeData(t.topLevelItem(gruppe), -1, t.mimeData([zeile]), QtCore.Qt.DropAction.CopyAction)
+        warte(lambda: t.rows[0].role == rolle)
     t.topLevelItem(0).child(0).setText(fenster.MASSE, "4,607 g")
     warte(lambda: t.topLevelItem(0).child(0).text(fenster.MENGE) == "100 mmol")
     t.setze_ein(Stoff(name="n-BuLi", formula="C4H9Li", conc=2.5, solvent="Hexan"), kern.REAGENZ)
@@ -101,18 +109,55 @@ def test_zweites_fenster_gesperrt(w):
         fenster.Hauptfenster(w.journal.ordner)
 
 
-def test_analytik_und_oeffnen(w, tmp_path, monkeypatch):
+DATEN = Path(__file__).parents[1] / "vendor/peakwerk/tests/data"
+
+
+def test_spektrum_im_programm_mit_auswertung(w, tmp_path):
     w.neue_reaktion()
-    ir = tmp_path / "probe.jdx"
-    ir.write_text("##TITLE=x", encoding="utf-8")
-    w.haenge_an([ir])
+    w.haenge_an([DATEN / "ibuprofen_1h", DATEN / "ir/aceton.jdx"])
     t = w.analytik.tabelle
     t.item(0, 1).setText("IR, ATR")
-    assert w.e.analysen == {"probe.jdx": "IR, ATR"}
-    aufrufe = []
-    monkeypatch.setattr(QtCore.QProcess, "startDetached", lambda *a: (aufrufe.append(a), (True, 1))[1])
+    assert w.e.analysen == {"aceton.jdx": "IR, ATR"}
     t.cellWidget(0, 0).click()
-    assert aufrufe[0][1][-2:] == ["--peakwerk", str(w.journal.dateien(w.e)[0])]
+    assert w.seiten.currentWidget() is w.messung and w.messung.titel.text() == "IR, ATR – aceton.jdx"
+    assert w.messung.inhalt.tabs.currentWidget().path.name == "aceton.jdx" and w.messung.inhalt.isVisible()
+    w._zur_reaktion()
+    ablage = w.journal.ordner / "Experimente/LJ-001/Auswertung"
+    assert w.seiten.currentIndex() == 1 and not ablage.exists()  # nur angesehen: nichts zu speichern
+
+    t.cellWidget(1, 0).click()
+    nmr = w.messung.inhalt.views[0]
+    assert len(nmr.sets) == 1 and nmr.window() is w.messung.inhalt
+    nmr.sets[0].integrals.append([7.0, 7.4])
+    w._zur_reaktion()
+    assert (ablage / "ibuprofen_1h.aprog").exists()
+
+    # Backup an anderer Stelle: Integral noch da, Rohdaten aus dem neuen Ordner
+    kern.stelle_her(kern.sichere(w.journal.ordner, tmp_path), tmp_path / "umgezogen")
+    assert w.oeffne_journal(tmp_path / "umgezogen")
+    waehle(w, "LJ-001")
+    w.analytik.tabelle.cellWidget(1, 0).click()
+    satz = w.messung.inhalt.views[0].sets[0]
+    assert [list(x) for x in satz.integrals] == [[7.0, 7.4]] and "umgezogen" in str(satz.spec.path)
+    assert w.messung.fehler.isHidden()
+    w._zur_reaktion()
+
+    (tmp_path / "umgezogen/Experimente/LJ-001/Auswertung/ibuprofen_1h.aprog").write_text("{kaputt", encoding="utf-8")
+    w.analytik.tabelle.cellWidget(1, 0).click()
+    assert len(w.messung.inhalt.views[0].sets) == 1 and not w.messung.fehler.isHidden()
+
+
+def test_verwendete_stoffe_werden_vorgeschlagen(w, monkeypatch):
+    w.neue_reaktion()
+    buli = Stoff(name="n-BuLi", formula="C4H9Li", conc=2.5, solvent="Hexan", given="eq", value=1.1)
+    w._merke_stoff(buli)
+    w._merke_stoff(buli)
+    d = fenster.NeuDialog(w, kern.REAGENZ, w.journal.molekuele)
+    assert d.liste.count() == 1 and "2,5 M in Hexan" in d.liste.item(0).text()
+    d.eingabe.setText("thf")
+    assert d.liste.item(0).isHidden()
+    d._bekannt(d.liste.item(0))
+    assert d.stoff.conc == 2.5 and d.stoff.value is None
 
 
 def test_stoffdialog(app):

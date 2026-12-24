@@ -1,7 +1,7 @@
 """Datenmodell und Ablage des Journals (ohne Oberfläche). Gerechnet wird mit ``peakwerk.ansatz``.
 
 Ablage: ``<Journal>/molekuele.json``, ``<Journal>/projekte.json`` (Ordnerbaum), ``<Journal>/Experimente/LJ-001/reaktion.json`` und daneben ``Daten/`` mit den
-Messdateien. Gelöschtes wandert nach ``<Journal>/Papierkorb``."""
+Messdateien und ``Auswertung/`` mit Peaks, Integralen usw. Gelöschtes wandert nach ``<Journal>/Papierkorb``."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ BACKUPS = 14  # so viele Sicherungen bleiben im Backup-Ordner
 # ------------------------------------------------------------------ Stoffe
 @dataclass
 class Stoff(ansatz.Row):
-    """Zeile der Reaktion und Eintrag der Molekülliste. ``conc``/``solvent``: Lösung, z. B. 2,5 M in Hexan."""
+    """Zeile der Reaktion; ohne Mengen auch Vorschlag für die nächste (``molekuele.json``). ``conc``/``solvent``: Lösung, z. B. 2,5 M in Hexan."""
     cas: str = ""
     solvent: str = ""
     ref: bool = False  # Bezug (1,00 Äq.)
@@ -313,6 +313,9 @@ class Journal:
         korb = self.ordner / "Papierkorb" / f"{e.id}-Daten-{datetime.now():%Y%m%d-%H%M%S-%f}"
         korb.mkdir(parents=True)
         shutil.move(datei, korb / datei.name)
+        auswertung = self._basis / e.id / "Auswertung" / f"{datei.name}.aprog"
+        if auswertung.exists():
+            shutil.move(auswertung, korb / auswertung.name)
         e.analysen.pop(datei.name, None)
 
 

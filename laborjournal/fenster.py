@@ -1,4 +1,4 @@
-"""Hauptfenster: links die Reaktionen, in der Mitte das Experiment, rechts die Moleküle zum Hineinziehen."""
+"""Hauptfenster: links Projekte und Reaktionen, rechts die geöffnete Reaktion oder eine ihrer Messungen."""
 
 from __future__ import annotations
 
@@ -35,14 +35,18 @@ QTreeWidget#projekte::item:hover { background: #efeee9; }
 QTreeWidget#projekte::item:selected { background: #e8e7e2; color: #111111; }
 QPushButton#datei { border: none; background: transparent; color: #1f6c9f; text-align: left; padding: 2px 6px; }
 QPushButton#datei:hover { text-decoration: underline; }
+QPushButton#plus { border: none; background: transparent; color: #1f6c9f; padding: 2px 8px; }
+QPushButton#plus:hover { background: #e8e7e2; }
 """
-# Diese Dateien öffnet das dafür eingestellte Windows-Programm, alles andere Peakwerk
-EXTERN = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".zip",
-          ".md"}
+# Nur diese Dateien öffnet Windows; Spektren, PDF und Bilder zeigt das Laborjournal selbst
+EXTERN = {".tif", ".tiff", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".zip", ".md"}
 
 
 def einstellungen() -> QtCore.QSettings:
     return QtCore.QSettings(QtCore.QSettings.defaultFormat(), QtCore.QSettings.Scope.UserScope, "laborjournal", "laborjournal")
+
+
+ui.settings = einstellungen  # auch die Spektrenansichten: nichts mit einem installierten Peakwerk teilen
 
 
 def fetch_text(url: str) -> str:
@@ -257,100 +261,67 @@ class StoffDialog(QtWidgets.QDialog):
         self.accept()
 
 
-# ------------------------------------------------------------------ Molekülliste (rechts)
-class Molekuele(QtWidgets.QWidget):
-    geaendert = QtCore.Signal()
-    einsetzen = QtCore.Signal(object, str)  # Stoff, Rolle
+# ------------------------------------------------------------------ Stoff hinzufügen
+class NeuDialog(QtWidgets.QDialog):
+    """Stoff für eine Gruppe der Reaktion suchen, zeichnen oder aus den schon verwendeten wählen; Ergebnis ``stoff``."""
 
-    def __init__(self) -> None:
-        super().__init__(objectName="inspector")
-        self.stoffe: list[Stoff] = []
+    def __init__(self, parent, rolle: str, bekannte: list[Stoff]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"{rolle} hinzufügen")
+        self.resize(460, 520)
+        self.stoff: Stoff | None = None
+        self.bekannte = bekannte
         self.fetch = fetch_text
-        self.eingabe = QtWidgets.QLineEdit(placeholderText="Name, CAS, PubChem-CID oder SMILES")
-        self.eingabe.setToolTip("Namen, CAS- und PubChem-Nummern werden bei PubChem gesucht; gesendet wird nur dieser Text.\n"
-                                "Lösungsmittel und Salze gehen auch als Summenformel, z. B. MgSO4.")
-        self.eingabe.returnPressed.connect(self.suche)
-        self.knopf = ui.button("Hinzufügen", self.suche, primary=True)
+        self.eingabe = QtWidgets.QLineEdit(placeholderText="Name, CAS-Nummer, PubChem-CID, SMILES oder Summenformel")
+        self.eingabe.setToolTip("Namen, CAS- und PubChem-Nummern werden bei PubChem gesucht; gesendet wird nur dieser Text.")
+        self.eingabe.textChanged.connect(self._filtere)
+        self.knopf = ui.button("Suchen", self.suche, primary=True)
         self.status = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.liste = QtWidgets.QListWidget()
         self.liste.setIconSize(QtCore.QSize(96, 64))
-        self.liste.setWordWrap(True)
-        self.liste.setDragEnabled(True)
-        self.liste.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.liste.customContextMenuRequested.connect(lambda p: self.menue().exec(self.liste.mapToGlobal(p)))
-        self.liste.itemDoubleClicked.connect(lambda _: self.bearbeite())
-        self.liste.mimeData = self._mime
-        einsetzen = QtWidgets.QPushButton("In Reaktion …")
-        einsetzen.clicked.connect(lambda: self.menue().exec(einsetzen.mapToGlobal(einsetzen.rect().bottomLeft())))
+        self.liste.itemActivated.connect(self._bekannt)
+        self.liste.itemClicked.connect(self._bekannt)
+        self.titel = QtWidgets.QLabel("Schon verwendet (Klick übernimmt)", objectName="muted")
+        for b, s in enumerate(bekannte):
+            item = QtWidgets.QListWidgetItem(QtGui.QIcon(strukturbild(s.smiles, 96, 64)),
+                                             "\n".join(z for z in (ansatz.label(s), kern.loesung(s) or s.formula) if z))
+            item.setData(Qt.ItemDataRole.UserRole, b)
+            self.liste.addItem(item)
+        for w in (self.titel, self.liste):
+            w.setVisible(bool(bekannte))
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel("Moleküle", objectName="paneTitle"))
         lay.addWidget(self.eingabe)
-        lay.addLayout(ui.row(self.knopf, ui.button("Zeichnen …", self.zeichne_neu)))
+        lay.addLayout(ui.row(self.knopf, ui.button("Struktur zeichnen …", self.zeichne_neu)))
         lay.addWidget(self.status)
+        lay.addWidget(self.titel)
         lay.addWidget(self.liste, 1)
-        lay.addLayout(ui.row(einsetzen, ui.button("Bearbeiten …", self.bearbeite)))
-        lay.addWidget(ui.muted("In die Tabelle ziehen: Edukt, Reagenz, Lösungsmittel oder Produkt."))
+        if not bekannte:
+            lay.addStretch(1)
+            self.resize(460, 150)
 
-    def _mime(self, items) -> QtCore.QMimeData:
-        d = QtCore.QMimeData()
-        d.setData(MIME, json.dumps(asdict(self.stoffe[self.liste.row(items[0])])).encode())
-        return d
+    def _filtere(self, text: str) -> None:
+        for i in range(self.liste.count()):
+            s = self.bekannte[i]
+            self.liste.item(i).setHidden(text.strip().lower() not in f"{s.name} {s.formula} {s.cas} {s.smiles} {s.cid}".lower())
 
-    def menue(self) -> QtWidgets.QMenu:
-        m = QtWidgets.QMenu(self)
-        if (s := self.gewaehlt()) is None:
-            m.addAction("Zuerst ein Molekül anklicken").setEnabled(False)
-            return m
-        for rolle in kern.GRUPPEN:
-            m.addAction(f"Als {rolle}", lambda r=rolle: self.einsetzen.emit(replace(s), r))
-        m.addSeparator()
-        m.addAction("Bearbeiten …", self.bearbeite)
-        m.addAction("Aus der Liste entfernen", self.entferne)
-        return m
+    def _bekannt(self, item) -> None:
+        self._fertig(replace(self.bekannte[item.data(Qt.ItemDataRole.UserRole)]))
 
-    def gewaehlt(self) -> Stoff | None:
-        i = self.liste.currentRow()
-        return self.stoffe[i] if 0 <= i < len(self.stoffe) else None
+    def _fertig(self, s: Stoff) -> None:
+        if self.stoff is None:  # Doppelklick meldet zweimal
+            self.stoff = s
+            self.accept()
 
-    def setze(self, stoffe: list[Stoff], aktuell: int = -1) -> None:
-        self.stoffe = stoffe
-        self.liste.clear()
-        for s in stoffe:
-            zeilen = [ansatz.label(s), kern.loesung(s) or s.formula]
-            self.liste.addItem(QtWidgets.QListWidgetItem(QtGui.QIcon(strukturbild(s.smiles, 96, 64)),
-                                                         "\n".join(z for z in zeilen if z)))
-        self.liste.setCurrentRow(aktuell)
-
-    def fuege_hinzu(self, s: Stoff) -> None:
-        if s in self.stoffe:
-            self.status.setText("Schon in der Liste.")
-            self.liste.setCurrentRow(self.stoffe.index(s))
-            return
-        self.setze([s, *self.stoffe], 0)
-        self.eingabe.clear()
-        self.status.clear()
-        self.geaendert.emit()
+    def keyPressEvent(self, e) -> None:
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.suche()
+        else:
+            super().keyPressEvent(e)
 
     def _dialog(self, s: Stoff) -> None:
         d = StoffDialog(self, s, False)
         if d.exec():
-            self.fuege_hinzu(d.stoff)
-
-    def bearbeite(self) -> None:
-        if (s := self.gewaehlt()) is None:
-            self.status.setText("Zuerst ein Molekül anklicken.")
-            return
-        d = StoffDialog(self, s, False)
-        if d.exec():
-            i = self.liste.currentRow()
-            self.stoffe[i] = d.stoff
-            self.setze(self.stoffe, i)
-            self.geaendert.emit()
-
-    def entferne(self) -> None:
-        del self.stoffe[self.liste.currentRow()]
-        self.setze(self.stoffe)
-        self.geaendert.emit()
+            self._fertig(d.stoff)
 
     def zeichne_neu(self) -> None:
         if (m := zeichne(self, "")) is not None:
@@ -401,7 +372,7 @@ class Molekuele(QtWidgets.QWidget):
                 self.status.clear()
                 return
             m = treffer[namen.index(wahl)]
-        self.fuege_hinzu(stoff_aus(m))
+        self._fertig(stoff_aus(m))
 
 
 # ------------------------------------------------------------------ Reaktionstabelle
@@ -424,6 +395,8 @@ class Spalten(QtWidgets.QStyledItemDelegate):
 
 class Reaktionstabelle(QtWidgets.QTreeWidget):
     geaendert = QtCore.Signal()
+    neu = QtCore.Signal(str)  # Rolle
+    stoff_geaendert = QtCore.Signal(object)
     meldung = QtCore.Signal(str)
 
     def __init__(self) -> None:
@@ -466,12 +439,9 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             parent, index = parent.parent(), parent.parent().indexOfChild(parent) + 1
         elif index < 0 or not parent.childCount():
             index = None
-        if "zeile" in d:
-            s = self.rows[d["zeile"]]
-        elif "role" in d:
-            s = Stoff.from_dict(d)
-        else:
+        if "zeile" not in d:
             return False
+        s = self.rows[d["zeile"]]
         rolle = parent.data(0, Qt.ItemDataRole.UserRole + 1)
         # verzögert: der Neuaufbau löscht Einträge, mit denen Qt beim Ablegen noch arbeitet
         QtCore.QTimer.singleShot(0, self, lambda: self.setze_ein(s, rolle, index))
@@ -512,6 +482,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             i = next(i for i, r in enumerate(self.rows) if r is s)
             self.rows[i] = d.stoff
             self._fertig(d.stoff)
+            self.stoff_geaendert.emit(d.stoff)
 
     def entferne(self) -> None:
         if (s := self.gewaehlt()) is None:
@@ -547,15 +518,22 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         self.blockSignals(True)
         self.clear()
         for rolle, titel in kern.GRUPPEN.items():
-            gruppe = QtWidgets.QTreeWidgetItem(self, [titel])
+            gruppe = QtWidgets.QTreeWidgetItem(self)
+            gruppe.setSizeHint(0, QtCore.QSize(0, 36))
             gruppe.setData(0, Qt.ItemDataRole.UserRole + 1, rolle)
             gruppe.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsDropEnabled)
             gruppe.setFirstColumnSpanned(True)
             for c in range(len(SPALTEN)):
                 gruppe.setBackground(c, QtGui.QColor(style.CANVAS))
-            schrift = gruppe.font(0)
-            schrift.setBold(True)
-            gruppe.setFont(0, schrift)
+            plus = ui.button(f"+ {rolle}", lambda rolle=rolle: self.neu.emit(rolle), f"{rolle} hinzufügen")
+            plus.setObjectName("plus")
+            kopf = QtWidgets.QWidget()
+            lay = QtWidgets.QHBoxLayout(kopf)
+            lay.setContentsMargins(8, 0, 4, 0)
+            lay.addWidget(QtWidgets.QLabel(f"<b>{titel}</b>"))
+            lay.addWidget(plus)
+            lay.addStretch(1)
+            self.setItemWidget(gruppe, 0, kopf)
             for i, (s, o) in enumerate(zip(self.rows, res.rows)):
                 if s.role == rolle:
                     item = self._zeile(gruppe, s, o, i in res.limiting and len(res.limiting) < 2)
@@ -746,13 +724,12 @@ class Analytik(QtWidgets.QWidget):
         kopf = self.tabelle.horizontalHeader()
         kopf.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         kopf.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        self.hinweis = ui.muted("NMR, IR, MS … hier ablegen. Die Dateien werden in das Journal kopiert; "
-                                "Spektren öffnen sich in Peakwerk.")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(zeile(ui.button("Datei hinzufügen …", self._dateien),
-                            ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment")))
-        lay.itemAt(0).layout().addWidget(self.hinweis, 1)
+        knoepfe = zeile(ui.button("Datei hinzufügen …", self._dateien),
+                        ui.button("Ordner hinzufügen …", self._ordner, "z. B. ein Bruker-Experiment"))
+        knoepfe.addWidget(ui.muted("NMR, IR, MS, PDF … hier ablegen. Die Dateien werden in das Journal kopiert."), 1)
+        lay.addLayout(knoepfe)
         lay.addWidget(self.tabelle)
 
     def _dateien(self) -> None:
@@ -957,6 +934,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.seiten = QtWidgets.QStackedWidget()
         self.seiten.addWidget(leer)
         self.seiten.addWidget(seite)
+        self.messung = None  # Seite 2, entsteht beim ersten Öffnen einer Messung (Startzeit)
         kopf = QtWidgets.QWidget(objectName="header")
         lay = QtWidgets.QHBoxLayout(kopf)
         lay.addWidget(self.titel, 1)
@@ -970,11 +948,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.hinweis)
         lay.addWidget(self.seiten, 1)
 
-        self.molekuele = Molekuele()
         teiler = QtWidgets.QSplitter()
-        for w, breite in ((links, 240), (mitte, 930), (self.molekuele, 270)):
-            teiler.addWidget(w)
-        teiler.setSizes([240, 930, 270])
+        teiler.addWidget(links)
+        teiler.addWidget(mitte)
+        teiler.setSizes([270, 1170])
         teiler.setStretchFactor(1, 1)
         teiler.setChildrenCollapsible(False)
         self.setCentralWidget(teiler)
@@ -993,8 +970,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.literatur.geaendert.connect(self._geaendert)
         self.literatur.hinzu.connect(self._neue_literatur)
         self.fetch = fetch_text
-        self.molekuele.geaendert.connect(self._molekuele_geaendert)
-        self.molekuele.einsetzen.connect(self._einsetzen)
+        self.tabelle.neu.connect(self._neuer_stoff)
+        self.tabelle.stoff_geaendert.connect(self._merke_stoff)
         self.backupuhr = QtCore.QTimer(self, interval=3_600_000)
         self.backupuhr.timeout.connect(self.backup_wenn_faellig)
         self.backupuhr.start()
@@ -1036,7 +1013,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._sperre = sperre
         einstellungen().setValue("journal", str(ordner))
         self.e = None
-        self.molekuele.setze(self.journal.molekuele)
         self.suche.clear()
         self._zeige_liste()
         self._zeige()
@@ -1210,6 +1186,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _zeige(self) -> None:
         e = self.e
         self._laedt = True
+        if self.messung:
+            self.messung.schliesse()
         self.seiten.setCurrentIndex(int(e is not None))
         for w in (self.titel, self.status, *self.braucht_e):
             w.setEnabled(e is not None)
@@ -1265,11 +1243,19 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.schema.zeige(self.e)
         self.warnung.setText(" ".join(kern.rechne(self.e.rows).warnings) if any(r.value for r in self.e.rows) else "")
 
-    def _einsetzen(self, s: Stoff, rolle: str) -> None:
-        if self.e is None:
-            self.melde("Zuerst links eine Reaktion öffnen oder anlegen.")
-            return
-        self.tabelle.setze_ein(s, rolle)
+    def _neuer_stoff(self, rolle: str) -> None:
+        d = NeuDialog(self, rolle, self.journal.molekuele)
+        if d.exec():
+            self.tabelle.setze_ein(d.stoff, rolle)
+            self._merke_stoff(d.stoff)
+
+    def _merke_stoff(self, s: Stoff) -> None:
+        """Für das nächste Mal vorschlagen, samt Dichte und Lösung, ohne die Mengen dieses Ansatzes."""
+        s = replace(s, given="", value=None, ref=False, nu=1.0, role=kern.EDUKT)
+        gleich = lambda x: (x.name, x.smiles, x.formula, x.conc, x.solvent) == (s.name, s.smiles, s.formula, s.conc, s.solvent)  # noqa: E731
+        self.journal.molekuele = [s, *(x for x in self.journal.molekuele if not gleich(x))]
+        self._molekuele_ungespeichert = True
+        self._merke()
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:
@@ -1284,17 +1270,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._ungespeichert = True
         self._merke()
 
-    def _molekuele_geaendert(self) -> None:
-        self.journal.molekuele = self.molekuele.stoffe
-        self._molekuele_ungespeichert = True
-        self._merke()
-
     def _merke(self) -> None:
         self.gespeichert.setText("Speichert …")
         self.speicheruhr.start()
 
     def speichere(self) -> bool:
-        """Offene Änderungen schreiben. Schlägt es fehl (Virenscanner, Cloud-Abgleich), folgt gleich der nächste Versuch."""
+        """Offene Änderungen schreiben, auch die der geöffneten Messung. Schlägt es fehl (Virenscanner, Cloud-Abgleich), folgt gleich der nächste Versuch."""
         self.speicheruhr.stop()
         try:
             if self._ungespeichert:
@@ -1307,6 +1288,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.gespeichert.setText("Nicht gespeichert")
             self.melde(f"Speichern hat nicht geklappt, neuer Versuch folgt: {err}")
             self.speicheruhr.start(5000)
+            return False
+        if self.messung and not self.messung.speichere():
             return False
         if self.gespeichert.text() == "Nicht gespeichert":
             self.melde("")
@@ -1360,18 +1343,27 @@ class Hauptfenster(QtWidgets.QMainWindow):
             QtCore.QTimer.singleShot(0, self, self._zeige_dateien)
 
     def oeffne_datei(self, p: Path) -> None:
-        """Spektren in Peakwerk (eigener Prozess: dort gelten dessen Einstellungen, ein Absturz trifft das Journal nicht)."""
+        self.melde("")
         if p.suffix.lower() in EXTERN:
-            ok = QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p)))
-        else:
-            modul = [] if getattr(sys, "frozen", False) else ["-m", "laborjournal"]
-            ok, _ = QtCore.QProcess.startDetached(sys.executable, [*modul, "--peakwerk", str(p)],
-                                                  str(Path(__file__).parents[1]) if modul else str(p.parent))
-            self.analytik.setEnabled(False)  # Peakwerk braucht einige Sekunden; kein zweiter Start durch Doppelklick
-            alt = self.analytik.hinweis.text()
-            self.analytik.hinweis.setText(f"{p.name} wird in Peakwerk geöffnet …")
-            QtCore.QTimer.singleShot(3000, self, lambda: (self.analytik.setEnabled(True), self.analytik.hinweis.setText(alt)))
-        self.melde("" if ok else f"„{p.name}“ ließ sich nicht öffnen.")
+            if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p))):
+                self.melde(f"„{p.name}“ ließ sich nicht öffnen.")
+            return
+        if self.messung is None:
+            from .messung import Messung
+
+            self.messung = Messung()
+            self.messung.zurueck.connect(self._zur_reaktion)
+            self.seiten.addWidget(self.messung)
+        self.seiten.setCurrentWidget(self.messung)
+        if not self.messung.oeffne(p, " – ".join(x for x in (self.e.analysen.get(p.name), p.name) if x)):
+            self.seiten.setCurrentIndex(1)
+
+    def _zur_reaktion(self) -> None:
+        if self.messung.speichere() or QtWidgets.QMessageBox.question(
+                self, "Nicht gespeichert", "Die Auswertung konnte nicht gespeichert werden. Trotzdem schließen?"
+        ) == QtWidgets.QMessageBox.StandardButton.Yes:
+            self.messung.schliesse()
+            self.seiten.setCurrentIndex(1)
 
     # -------------------------------------------------------------- Bericht
     def exportiere(self, endung: str) -> None:

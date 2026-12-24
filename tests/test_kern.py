@@ -141,3 +141,17 @@ def test_bericht(tmp_path, app):
     with zipfile.ZipFile(tmp_path / "b.docx") as z:
         assert "Dann erwärmt." in z.read("word/document.xml").decode() and "word/media/schema.png" in z.namelist()
     assert json.dumps(e.schritte[0].text)
+
+
+def test_schema_bricht_lange_namen_um():
+    from laborjournal import schema
+
+    name = "4′-[(tert-Butyldimethylsilyl)oxy]-3′-formyl-[1,1′-biphenyl]-4-carbonsäuremethylester"
+    zeilen = schema.umbrich(name, 190, 13)
+    assert len(zeilen) > 2 and "".join(zeilen) == name
+    assert schema.umbrich("n-BuLi (1,10\u00a0Äq.)", 190, 13) == ["n-BuLi (1,10\u00a0Äq.)"]
+    rows = buli_ansatz()
+    kurz = kern.Experiment("x", rows=rows).schema()
+    rows[0].name = name
+    breite = lambda s: int(s.split("width='")[1].split("'")[0])  # noqa: E731
+    assert breite(kern.Experiment("x", rows=rows).schema()) < breite(kurz) + 150

@@ -44,7 +44,7 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
     if einsatz:
         b += [("kopf", "Eingesetzte Stoffe"),
               ("tabelle", [["Rolle", "Stoff", "M / (g/mol)", "Masse", "Volumen", "n", "Äq."], *einsatz],
-               (14, 28, 12, 12, 12, 12, 10))]
+               (14, 34, 11, 10, 10, 11, 10))]
     produkte = [[name(r), molmasse(o.m), masse(o.theo_mass), masse(o.mass), mmol(o.n),
                  "" if o.yield_pct is None else f"{o.yield_pct:.0f} %"] for r, o in paare if r.role == kern.PRODUKT]
     if produkte:

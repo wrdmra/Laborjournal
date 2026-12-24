@@ -18,11 +18,13 @@ einem Release starten. Weitere Programme sind nicht nötig.
    Summenformel eingeben oder die Struktur zeichnen. Bei Namen und Nummern wird nur dieser Text an PubChem gesendet.
    Schon verwendete Stoffe stehen darunter zur Auswahl, auch Lösungen mit ihrer Konzentration.
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
-4. Mengen direkt in die Zelle schreiben: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
-   fett, der Rest wird berechnet. Beim Produkt ergibt die isolierte Masse die Ausbeute.
+4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
+   fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält
+   die Einheit, die im Feld steht. Das erste Edukt ist fest 1 Äquivalent: Ändert sich seine Menge, rechnen sich die
+   anderen Stoffe um. Weitere Edukte beginnen ebenfalls mit 1 Äquivalent. Beim Produkt ergibt die isolierte Masse die Ausbeute.
 5. **Lösungen** wie n-BuLi 2,5 M in Hexan: Doppelklick auf den Stoff, Konzentration und Lösungsmittel eintragen, dann
    die Äquivalente. Das nötige Volumen wird berechnet, und die Lösung wird beim nächsten Mal vorgeschlagen.
-6. **Protokoll:** Schritt und Temperatur eintragen, **Timer starten**, später **Stopp**. Zeiten lassen sich nachträglich
+6. **Protokoll:** Schritt aus der Liste wählen (Rühren, Refluxieren, Kristallisieren lassen …) oder eintippen, Temperatur dazu, **Timer starten**, später **Stopp**. Zeiten lassen sich nachträglich
    ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem Programm weiter.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
    Laborjournal. Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung

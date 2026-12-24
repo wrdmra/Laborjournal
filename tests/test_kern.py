@@ -177,3 +177,25 @@ def test_bericht_mit_dc_und_alte_sicherheitsangaben_bleiben():
     text = str(bericht.bloecke(e, []))
     assert "H225" not in text and "Abzug" not in text and "Hexan/EtOAc 4:1" in text
     assert kern.Experiment.from_dict(asdict(e)) == e
+
+
+def test_vorauswahl_der_loesungsmittel_stimmt():
+    from peakwerk.mol import core as mol
+
+    for s in kern.VORAUSWAHL:
+        assert not s.cas or mol.cas_valid(s.cas), s.name
+        if s.smiles:  # kanonisch, damit ein Fund bei PubChem als derselbe Stoff gilt
+            m = mol.parse_local(s.smiles, "smiles")
+            assert (m.smiles, m.formula) == (s.smiles, s.formula), s.name
+
+
+def test_name_zur_struktur():
+    antwort = lambda **f: json.dumps({"PropertyTable": {"Properties": [{"CID": 1, **f}]}})  # noqa: E731
+    amin, koh = Stoff(smiles="CC(N)c1ccccc1", formula="C8H11N"), Stoff(formula="KOH")
+    assert "inchikey/RQEUFEKYXDPUSK-UHFFFAOYSA-N/" in kern.namensfrage(amin) and "/name/KOH/" in kern.namensfrage(koh)
+    assert not kern.namensfrage(Stoff(formula="C2H6O")) and not kern.namensfrage(Stoff(name="A", smiles="CCO"))
+    struktur = dict(SMILES=amin.smiles, IUPACName="1-phenylethanamine")
+    assert kern.lies_name(antwort(Title="1-Phenylethylamine", **struktur), amin) == ("1-Phenylethylamine", 1)
+    assert kern.lies_name(antwort(Title="SCHEMBL12345", **struktur), amin) == ("1-phenylethanamine", 1)
+    assert kern.lies_name(antwort(Title="Potassium hydroxide", SMILES="[OH-].[K+]"), koh) == ("Potassium hydroxide", 1)
+    assert kern.lies_name(antwort(Title="Ethanol", SMILES="CCO"), koh) is None  # anderer Stoff mit diesem Kürzel

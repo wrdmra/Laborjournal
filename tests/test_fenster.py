@@ -676,3 +676,49 @@ def test_schloss_setzt_die_eins(w):
     assert (a.ref, b.ref) == (False, True) and (a.value, b.value) == (1.0, 2.0)
     w.tabelle.setze_schloss(b)  # das geschlossene Schloss bleibt
     assert b.ref
+
+
+def test_loesungsmittel_ohne_edukte(w):
+    w.neue_reaktion()
+    for s, rolle in ((Stoff(name="Edukt A", smiles="CC(N)c1ccccc1"), kern.EDUKT),
+                     (Stoff(name="Tetrahydrofuran", smiles="C1CCOC1", formula="C4H8O"), kern.LOESUNGSMITTEL)):
+        w.tabelle.setze_ein(s, rolle)
+        w._merke_stoff(s)
+    d = fenster.NeuDialog(w, kern.LOESUNGSMITTEL, w.journal.loesungsmittel())
+    namen = [s.name for s in d.bekannte]
+    assert namen[0] == "Tetrahydrofuran" and "DMSO" in namen and not {"THF", "Edukt A"} & set(namen)
+    d.eingabe.setText("dcm")
+    assert [s.name for i, s in enumerate(d.bekannte) if not d.liste.item(i).isHidden()] == ["Dichlormethan"]
+    d.suche()  # ohne Netz
+    assert d.stoff.name == "Dichlormethan" and d.stoff.density == 1.326
+
+
+def test_name_statt_summenformel(w):
+    w.neue_reaktion()
+    w.fetch = lambda url: json.dumps({"PropertyTable": {"Properties": [
+        {"CID": 702, "SMILES": "CCO", "Title": "Ethanol"}]}}) if "inchikey" in url else offline(url)
+    s = Stoff(smiles="CCO", formula="C2H6O")
+    w.tabelle.setze_ein(s, kern.EDUKT)
+    w._merke_stoff(s)
+    warte(lambda: w.tabelle.topLevelItem(0).child(0).text(0) == "Ethanol")
+    assert w.journal.molekuele[0].name == "Ethanol"
+    warte(lambda: w.gespeichert.text() == "Gespeichert")
+    assert kern.Journal(w.journal.ordner).experimente["LJ-001"].rows[0].name == "Ethanol"
+
+
+def test_name_unbekannt_bleibt_ruhig(w):
+    anfragen = []
+
+    def unbekannt(url):
+        anfragen.append(url)
+        raise LookupError
+
+    w.neue_reaktion()
+    w.fetch = unbekannt
+    s = Stoff(smiles="CCO", formula="C2H6O")
+    w.tabelle.setze_ein(s, kern.EDUKT)
+    w._merke_stoff(s)
+    warte(lambda: anfragen)
+    w._zeige()
+    QtWidgets.QApplication.processEvents()
+    assert len(anfragen) == 1 and "Name eintragen" in w.tabelle.topLevelItem(0).child(0).data(0, fenster.ZUSATZ)

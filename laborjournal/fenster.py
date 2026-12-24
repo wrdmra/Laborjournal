@@ -138,7 +138,7 @@ class StoffDialog(QtWidgets.QDialog):
         self.bild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         s = stoff
         zahl = lambda x: "" if x is None else f"{x:.10g}".replace(".", ",")  # noqa: E731
-        self.name = QtWidgets.QLineEdit(s.name)
+        self.name = QtWidgets.QLineEdit(s.name, placeholderText="leer = wird bei PubChem gesucht")
         self.cas = QtWidgets.QLineEdit(s.cas)
         self.smiles = QtWidgets.QLineEdit(s.smiles)
         self.smiles.editingFinished.connect(self._struktur)
@@ -299,6 +299,7 @@ class NeuDialog(QtWidgets.QDialog):
         self.resize(460, 520)
         self.stoff: Stoff | None = None
         self.bekannte = bekannte
+        self.rolle = rolle
         self.zu = False  # geschlossen: eine späte Antwort aus dem Netz öffnet nichts mehr
         self.finished.connect(lambda _: setattr(self, "zu", True))
         self.fetch = fetch_text
@@ -313,10 +314,11 @@ class NeuDialog(QtWidgets.QDialog):
         self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.liste.itemActivated.connect(self._bekannt)
         self.liste.itemClicked.connect(self._bekannt)
-        self.titel = QtWidgets.QLabel("Schon verwendet (Klick übernimmt)", objectName="muted")
+        self.titel = QtWidgets.QLabel(("Lösungsmittel" if rolle == kern.LOESUNGSMITTEL else "Schon verwendet")
+                                      + " (Klick übernimmt)", objectName="muted")
         for b, s in enumerate(bekannte):
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(strukturbild(s.smiles, 96, 64)),
-                                             "\n".join(z for z in (umbrechbar(ansatz.label(s)), kern.loesung(s) or s.formula) if z))
+                                             "\n".join(z for z in (umbrechbar(ansatz.label(s)), kern.loesung(s) or self._weitere(s) or s.formula) if z))
             item.setData(Qt.ItemDataRole.UserRole, b)
             self.liste.addItem(item)
         for w in (self.titel, self.liste):
@@ -331,10 +333,14 @@ class NeuDialog(QtWidgets.QDialog):
             lay.addStretch(1)
             self.resize(460, 150)
 
+    @staticmethod
+    def _weitere(s: Stoff) -> str:
+        return kern.WEITERE_NAMEN.get(s.smiles or s.name, "")
+
     def _filtere(self, text: str) -> None:
         for i in range(self.liste.count()):
             s = self.bekannte[i]
-            self.liste.item(i).setHidden(text.strip().lower() not in f"{s.name} {s.formula} {s.cas} {s.smiles} {s.cid}".lower())
+            self.liste.item(i).setHidden(text.strip().lower() not in f"{s.name} {s.formula} {s.cas} {s.smiles} {s.cid} {self._weitere(s)}".lower())
 
     def _bekannt(self, item) -> None:
         self._fertig(replace(self.bekannte[item.data(Qt.ItemDataRole.UserRole)]))
@@ -363,6 +369,11 @@ class NeuDialog(QtWidgets.QDialog):
         text = self.eingabe.text().strip()
         if not text or not self.knopf.isEnabled():
             return
+        if self.rolle == kern.LOESUNGSMITTEL:  # „THF“ und Enter: ohne Umweg über das Netz
+            for s in kern.VORAUSWAHL:
+                if text.lower() in (n.lower() for n in (s.name, *self._weitere(s).split(", "))):
+                    self._fertig(replace(s))
+                    return
         try:
             art = mol.kind(text)
             if art not in mol.REMOTE:
@@ -785,6 +796,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             zusatz = [o.error + (" – Doppelklick auf den Namen zum Eintragen" if "fehlt" in o.error else "")]
         else:
             zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
+                      "" if s.name.strip() else "Name eintragen: Doppelklick",
                       "" if s.density is None else komma(f"ρ {s.density:g} g/mL"),
                       "" if s.purity is None else komma(f"Gehalt {s.purity:g} %"),
                       s.herkunft, s.aussehen, f"Smp. {s.schmelzpunkt}" if s.schmelzpunkt else "",
@@ -1483,6 +1495,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.literatur.geaendert.connect(self._geaendert)
         self.literatur.hinzu.connect(self._neue_literatur)
         self.fetch = fetch_text
+        self._gefragt: set[str] = set()  # Namensfragen, die laufen oder ohne Ergebnis blieben
         self.tabelle.neu.connect(self._neuer_stoff)
         self.tabelle.stoff_geaendert.connect(self._merke_stoff)
         self.backupuhr = QtCore.QTimer(self, interval=3_600_000)
@@ -1755,6 +1768,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.protokoll.schritte = []
             self.dc.eintraege = []
         self._laedt = False
+        self._suche_namen()
 
     def _neuer_zeitschritt(self) -> None:
         self._zeitschritt_offen = True
@@ -1803,7 +1817,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.warnung.setText(" ".join(kern.rechne(self.e.rows).warnings) if any(r.value for r in self.e.rows) else "")
 
     def _neuer_stoff(self, rolle: str) -> None:
-        d = NeuDialog(self, rolle, self.journal.molekuele)
+        d = NeuDialog(self, rolle, self.journal.loesungsmittel() if rolle == kern.LOESUNGSMITTEL else self.journal.molekuele)
         if d.exec():
             self.tabelle.setze_ein(d.stoff, rolle)
             self._merke_stoff(d.stoff)
@@ -1815,6 +1829,41 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.journal.molekuele = [s, *(x for x in self.journal.molekuele if not gleich(x))]
         self._molekuele_ungespeichert = True
         self._merke()
+        self._suche_namen()
+
+    def _suche_namen(self) -> None:
+        """Gezeichnete oder als SMILES eingegebene Stoffe heißen sonst nur wie ihre Summenformel."""
+        for s in self.e.rows if self.e else ():
+            url = kern.namensfrage(s)
+            if url and url not in self._gefragt:
+                self._gefragt.add(url)
+                ui.background(self, lambda url=url: self.fetch(url), lambda r, s=replace(s), url=url: self._name_da(s, url, r))
+
+    def _name_da(self, gesucht: Stoff, url: str, antwort) -> None:
+        if isinstance(antwort, Exception):
+            if not isinstance(antwort, LookupError):  # kein Netz: beim nächsten Öffnen noch einmal
+                self._gefragt.discard(url)
+            return
+        if self.tabelle.state() != self.tabelle.State.NoState:  # gerade wird getippt oder gezogen
+            QtCore.QTimer.singleShot(500, self, lambda: self._name_da(gesucht, url, antwort))
+            return
+        try:
+            fund = kern.lies_name(antwort, gesucht)
+        except (ValueError, KeyError):
+            fund = None
+        if fund is None:
+            return
+        self._gefragt.discard(url)
+        passt = lambda x: not x.name.strip() and (x.smiles, x.formula) == (gesucht.smiles, gesucht.formula)  # noqa: E731
+        for x in filter(passt, self.journal.molekuele):
+            x.name, x.cid = fund
+            self._molekuele_ungespeichert = True
+        self._merke()
+        zeilen = [x for x in (self.e.rows if self.e else ()) if passt(x)]
+        for x in zeilen:
+            x.name, x.cid = fund
+        if zeilen:
+            self.tabelle._fertig(self.tabelle.gewaehlt())
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:

@@ -113,6 +113,10 @@ EN: dict[str, str] = {
     # Stoffdaten
     "Die Struktur (SMILES) ist nicht lesbar.": "The structure (SMILES) cannot be read.",
     "Dafür braucht es eine Struktur, eine CAS-Nummer oder einen Namen.": "This needs a structure, a CAS number or a name.",
+    "Diese Struktur steht nicht bei PubChem, und auch CACTUS nennt keine CAS-Nummer. Name und Stoffdaten bitte "
+    "selbst eintragen; Summenformel und Molmasse kommen aus der Struktur.":
+        "PubChem does not list this structure, and CACTUS has no CAS number for it either. Please enter the name and compound "
+        "data yourself; the molecular formula and molar mass come from the structure.",
     "PubChem kennt diesen Stoff nicht eindeutig. Mit Struktur oder CAS-Nummer klappt es eher.":
         "PubChem cannot identify this compound unambiguously. A structure or CAS number works better.",
     "Angaben von PubChem": "Data from PubChem", "Temperatur nicht genannt": "temperature not stated", "Dichte": "Density",

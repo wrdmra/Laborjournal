@@ -10,6 +10,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from .sprache import t
+
 API = "https://api.github.com/repos/wrdmra/Laborjournal/releases/latest"
 HERKUNFT = "https://github.com/wrdmra/Laborjournal/releases/download/"
 DATEI = "laborjournal-setup.exe"
@@ -38,7 +40,7 @@ def suche(fetch, jetzt: str) -> Update | None:
             raise ValueError
         return Update(d["tag_name"].removeprefix("v"), a["browser_download_url"], summe)
     except (ValueError, KeyError, TypeError, StopIteration) as e:
-        raise ConnectionError("Die Antwort von GitHub ist nicht lesbar.") from e
+        raise ConnectionError(t("Die Antwort von GitHub ist nicht lesbar.")) from e
 
 
 def lade(u: Update, oeffne=urllib.request.urlopen) -> Path:
@@ -51,5 +53,5 @@ def lade(u: Update, oeffne=urllib.request.urlopen) -> Path:
             f.write(stueck)
     if summe.hexdigest() != u.sha256:
         ziel.unlink()
-        raise ConnectionError("Die geladene Datei ist unvollständig oder verändert.")
+        raise ConnectionError(t("Die geladene Datei ist unvollständig oder verändert."))
     return ziel

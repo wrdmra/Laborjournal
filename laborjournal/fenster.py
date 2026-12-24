@@ -1765,24 +1765,24 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._gemeldet: set[tuple] = set()  # Schritte, deren Wecker schon geklingelt hat
 
         # links
-        self.suche = QtWidgets.QLineEdit(placeholderText="Suchen", clearButtonEnabled=True, toolTip="Suchen (Strg+F)")
+        self.suche = QtWidgets.QLineEdit(placeholderText=t("Suchen"), clearButtonEnabled=True, toolTip=t("Suchen (Strg+F)"))
         self.suche.textChanged.connect(self._zeige_liste)
         self.struktur = ""  # SMILES der laufenden Struktursuche
         self.statusfilter = Auswahl()
-        self.statusfilter.addItem("Status: Alle", "")
+        self.statusfilter.addItem(t("Status: Alle"), "")
         for s in kern.STATUS:
-            self.statusfilter.addItem(f"Status: {s}", s)
+            self.statusfilter.addItem(t("Status: {s}", s=t(s)), s)
         self.statusfilter.currentIndexChanged.connect(self._zeige_liste)
         self.kriterien = Kriterien()  # laufende Suche nach Eigenschaften
         self.filterhinweis = QtWidgets.QWidget(objectName="filterhinweis")
         self.filterhinweis.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.filtertext = QtWidgets.QLabel(wordWrap=True)
         self.musterbild = QtWidgets.QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
-        self.struktur_aus = ui.button("Struktursuche beenden", self.beende_struktursuche)
-        self.filter_aus = ui.button("Filter aufheben", self.hebe_filter_auf)
+        self.struktur_aus = ui.button(t("Struktursuche beenden"), self.beende_struktursuche)
+        self.filter_aus = ui.button(t("Filter aufheben"), self.hebe_filter_auf)
         kasten = QtWidgets.QVBoxLayout(self.filterhinweis)
         kasten.setContentsMargins(8, 8, 8, 8)
-        for w in (self.filtertext, self.musterbild, self.struktur_aus, self.filter_aus, ui.button("Alle anzeigen", self.zeige_alle)):
+        for w in (self.filtertext, self.musterbild, self.struktur_aus, self.filter_aus, ui.button(t("Alle anzeigen"), self.zeige_alle)):
             kasten.addWidget(w)
         self.filterhinweis.hide()
         self.liste = Projektbaum()
@@ -1797,12 +1797,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(links)
         lay.addWidget(QtWidgets.QLabel("Laborjournal", objectName="brand"))
         lay.addWidget(self.suche)
-        lay.addLayout(zeile(ui.button("Struktursuche", self.struktursuche, "Zeichne ein Molekül und finde alle Reaktionen, in denen es vorkommt."),
-                            ui.button("Filter …", self.mehr_filter, "Nach Ausbeute, Stoff, Element, Temperatur, Datum … suchen")))
+        lay.addLayout(zeile(ui.button(t("Struktursuche"), self.struktursuche, t("Zeichne ein Molekül und finde alle Reaktionen, in denen es vorkommt.")),
+                            ui.button(t("Filter …"), self.mehr_filter, t("Nach Ausbeute, Stoff, Element, Temperatur, Datum … suchen"))))
         lay.addWidget(self.statusfilter)
         lay.addWidget(self.filterhinweis)
-        lay.addWidget(ui.button("Zuletzt bearbeitet", self.zeige_letzte, "Übersicht der letzten Reaktionen"))
-        lay.addWidget(ui.button("Neues Projekt …", self.neues_projekt))
+        lay.addWidget(ui.button(t("Zuletzt bearbeitet"), self.zeige_letzte, t("Übersicht der letzten Reaktionen")))
+        lay.addWidget(ui.button(t("Neues Projekt …"), self.neues_projekt))
         lay.addWidget(self.liste, 1)
         lay.addWidget(self.backup_status)
         self.update_knopf = ui.button("", self.aktualisiere, primary=True)
@@ -1811,26 +1811,27 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.update_knopf)
 
         # Mitte
-        self.titel = QtWidgets.QLineEdit(objectName="titel", placeholderText="Name des Experiments")
+        self.titel = QtWidgets.QLineEdit(objectName="titel", placeholderText=t("Name des Experiments"))
         self.kopftitel = QtWidgets.QLabel(objectName="kopftitel")
         self.status = Auswahl()
-        self.status.addItems(kern.STATUS)
+        for s in kern.STATUS:
+            self.status.addItem(t(s), s)
         self.gespeichert = QtWidgets.QLabel(objectName="muted")
-        menue = QtWidgets.QToolButton(objectName="menuButton", text="Menü")
+        menue = QtWidgets.QToolButton(objectName="menuButton", text=t("Menü"))
         menue.setPopupMode(menue.ToolButtonPopupMode.InstantPopup)
         menue.setMenu(self._menue())
         self.info = QtWidgets.QLabel(objectName="muted")
         self.hinweis = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
         self.schema = Schema()
         self.tabelle = Reaktionstabelle()
-        self.temperatur = QtWidgets.QLineEdit(placeholderText="z. B. −78 °C → RT")
-        self.zeit = QtWidgets.QLineEdit(placeholderText="z. B. 2 h")
+        self.temperatur = QtWidgets.QLineEdit(placeholderText=t("z. B. −78 °C → RT"))
+        self.zeit = QtWidgets.QLineEdit(placeholderText=t("z. B. 2 h"))
         self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.konzentration = QtWidgets.QLabel()
         self.protokoll = Protokoll()
         self.dc = DCListe()
         self.aufreinigung = AufreinigungListe()
-        self.text = Freitext(placeholderText="Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …")
+        self.text = Freitext(placeholderText=t("Was wurde gemacht? Beobachtungen, Aufarbeitung, Reinigung …"))
         self.text.setMinimumHeight(260)
         self.analytik = Analytik()
         self.literatur = Literaturliste()
@@ -1842,8 +1843,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         def abschnitt(titel: str, kurz: str = "") -> QtWidgets.QLabel:
             """Überschrift; dazu ein Eintrag in der Sprungleiste."""
-            label = QtWidgets.QLabel(titel, objectName="abschnitt")
-            knopf = ui.button(kurz or titel, lambda: seite.verticalScrollBar().setValue(label.mapTo(blatt, QtCore.QPoint()).y() - 4))
+            label = QtWidgets.QLabel(t(titel), objectName="abschnitt")
+            knopf = ui.button(t(kurz or titel), lambda: seite.verticalScrollBar().setValue(label.mapTo(blatt, QtCore.QPoint()).y() - 4))
             knopf.setObjectName("sprungziel")
             spruenge.addWidget(knopf)
             ziele[kurz or titel] = knopf
@@ -1865,34 +1866,34 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.setSpacing(8)
         lay.addWidget(self.info)
         lay.addWidget(self.schema)
-        lay.addLayout(ui.row(QtWidgets.QLabel("Temperatur"), self.temperatur, QtWidgets.QLabel("Zeit"), self.zeit))
+        lay.addLayout(ui.row(QtWidgets.QLabel(t("Temperatur")), self.temperatur, QtWidgets.QLabel(t("Zeit")), self.zeit))
         lay.addWidget(self.literatur)
-        lay.addWidget(abschnitt("Stoffe und Mengen", "Stoffe"))
-        self.tabelle.header().setToolTip("Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. "
-                                         "Fett steht, was du eingetragen hast, der Rest wird berechnet.")
+        lay.addWidget(abschnitt(sprache.merke("Stoffe und Mengen"), sprache.merke("Stoffe")))
+        self.tabelle.header().setToolTip(t("Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. "
+                                           "Fett steht, was du eingetragen hast, der Rest wird berechnet."))
         lay.addWidget(self.tabelle)
-        lay.addLayout(ui.row(ui.button("Bearbeiten …", self.tabelle.bearbeite, "Dichte, Gehalt oder Lösung (z. B. 2,5 M in Hexan)"),
-                             ui.button("Skalieren …", self.tabelle.skaliere, "Ganzen Ansatz vergrößern oder verkleinern"),
-                             ui.button("Entfernen", self.tabelle.entferne), self.konzentration, self.warnung,
+        lay.addLayout(ui.row(ui.button(t("Bearbeiten …"), self.tabelle.bearbeite, t("Dichte, Gehalt oder Lösung (z. B. 2,5 M in Hexan)")),
+                             ui.button(t("Skalieren …"), self.tabelle.skaliere, t("Ganzen Ansatz vergrößern oder verkleinern")),
+                             ui.button(t("Entfernen"), self.tabelle.entferne), self.konzentration, self.warnung,
                              stretch_last=True))
         self.bausteine = Textbausteine(self.text)
-        ueberschrift = ui.row(abschnitt("Durchführung"), self.bausteine)
+        ueberschrift = ui.row(abschnitt(sprache.merke("Durchführung")), self.bausteine)
         ueberschrift.setAlignment(self.bausteine, Qt.AlignmentFlag.AlignBottom)
         ueberschrift.addStretch(1)
         lay.addLayout(ueberschrift)
         lay.addWidget(self.text)
         # DC, Zeitschritte und Aufreinigung erst auf Wunsch; mit Inhalt immer sichtbar
-        self.plus_dc = ui.button("+ DC", self.dc.neu, "Dünnschichtchromatogramm eintragen")
-        self.plus_zeit = ui.button("+ Zeitschritt", self._neuer_zeitschritt, "Schritt mit Uhrzeit, Timer und Wecker")
-        self.plus_rein = ui.button("+ Aufreinigung", self.aufreinigung.neu, "Säule, Umkristallisation, Destillation … eintragen")
+        self.plus_dc = ui.button(t("+ DC"), self.dc.neu, t("Dünnschichtchromatogramm eintragen"))
+        self.plus_zeit = ui.button(t("+ Zeitschritt"), self._neuer_zeitschritt, t("Schritt mit Uhrzeit, Timer und Wecker"))
+        self.plus_rein = ui.button(t("+ Aufreinigung"), self.aufreinigung.neu, t("Säule, Umkristallisation, Destillation … eintragen"))
         lay.addLayout(ui.row(self.plus_dc, self.plus_zeit, self.plus_rein))
-        self.dc_teil = teil(abschnitt("Dünnschichtchromatographie", "DC"), self.dc)
+        self.dc_teil = teil(abschnitt(sprache.merke("Dünnschichtchromatographie"), sprache.merke("DC")), self.dc)
         lay.addWidget(self.dc_teil)
-        self.zeit_teil = teil(abschnitt("Zeitschritte"), self.protokoll)
+        self.zeit_teil = teil(abschnitt(sprache.merke("Zeitschritte")), self.protokoll)
         lay.addWidget(self.zeit_teil)
-        self.rein_teil = teil(abschnitt("Aufreinigung"), self.aufreinigung)
+        self.rein_teil = teil(abschnitt(sprache.merke("Aufreinigung")), self.aufreinigung)
         lay.addWidget(self.rein_teil)
-        lay.addWidget(abschnitt("Analytik"))
+        lay.addWidget(abschnitt(sprache.merke("Analytik")))
         lay.addWidget(self.analytik)
         self.auswerten = auswerten.Auswerten()
         lay.addWidget(self.auswerten)
@@ -1901,18 +1902,18 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addStretch(1)
         spruenge.addStretch(1)
         seite.setWidget(blatt)
-        leer = QtWidgets.QLabel("Noch keine Reaktion.\nLinks ein Projekt anlegen und mit „+“ Unterprojekte und Reaktionen einfügen.",
+        leer = QtWidgets.QLabel(t("Noch keine Reaktion.\nLinks ein Projekt anlegen und mit „+“ Unterprojekte und Reaktionen einfügen."),
                                 objectName="dropTitle", alignment=Qt.AlignmentFlag.AlignCenter)
         self.uebersicht = Uebersicht()
         self.uebersicht.itemClicked.connect(self._aus_uebersicht)
         self.uebersicht.itemActivated.connect(self._aus_uebersicht)  # Eingabetaste
         self.uebersicht.itemSelectionChanged.connect(self._markiert)
         self.uebersicht.customContextMenuRequested.connect(self._uebersichtmenue)
-        self.nichts = QtWidgets.QLabel("Hier passt keine Reaktion zum Filter.", objectName="dropTitle",
+        self.nichts = QtWidgets.QLabel(t("Hier passt keine Reaktion zum Filter."), objectName="dropTitle",
                                        alignment=Qt.AlignmentFlag.AlignCenter)
         self.markiert_text = QtWidgets.QLabel(objectName="muted")
-        self.vergleichen_knopf = ui.button("Vergleichen", lambda: self.vergleiche(self._markierte()), primary=True)
-        self.aufheben_knopf = ui.button("Markierung aufheben", self.uebersicht.clearSelection)
+        self.vergleichen_knopf = ui.button(t("Vergleichen"), lambda: self.vergleiche(self._markierte()), primary=True)
+        self.aufheben_knopf = ui.button(t("Markierung aufheben"), self.uebersicht.clearSelection)
         uebersicht_seite = QtWidgets.QWidget(objectName="blatt")
         lay = QtWidgets.QVBoxLayout(uebersicht_seite)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1950,7 +1951,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay = QtWidgets.QHBoxLayout(kopf)
         lay.addWidget(self.titel, 1)
         lay.addWidget(self.kopftitel, 1)
-        duplizieren = ui.button("Duplizieren …", lambda: self.dupliziere(self.e), "Diese Reaktion als neuen Ansatz anlegen (Strg+D)")
+        duplizieren = ui.button(t("Duplizieren …"), lambda: self.dupliziere(self.e), t("Diese Reaktion als neuen Ansatz anlegen (Strg+D)"))
         self.braucht_e.append(duplizieren)
         self._nur_mit_e = (self.titel, self.status, self.gespeichert, duplizieren)
         for w in (self.gespeichert, self.status, duplizieren, menue):
@@ -2024,29 +2025,70 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.addAction(a)  # nur im Menü gälte das Kürzel nicht
             return a
 
-        kuerzel("Neue Reaktion", "Ctrl+N", self._neue_hier)
-        kuerzel("Suchen", "Ctrl+F", self._zur_suche)
-        duplizieren = kuerzel("Duplizieren …", "Ctrl+D", lambda: (self.setFocus(), self.dupliziere(self.e)))
-        kuerzel("Zurück", "Alt+Left", self.zurueck)
+        kuerzel(t("Neue Reaktion"), "Ctrl+N", self._neue_hier)
+        kuerzel(t("Suchen"), "Ctrl+F", self._zur_suche)
+        duplizieren = kuerzel(t("Duplizieren …"), "Ctrl+D", lambda: (self.setFocus(), self.dupliziere(self.e)))
+        kuerzel(t("Zurück"), "Alt+Left", self.zurueck)
         m.addSeparator()
-        self.braucht_e = [duplizieren, m.addAction("Ansatz planen …", lambda: self.plane_ansatz(self.e)),
-                          m.addAction("Versuchsreihe anlegen …", lambda: self.neue_reihe(self.e)), kuerzel("Ansatzzettel drucken …", "Ctrl+P", self.drucke_zettel),
-                          m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
-                          m.addAction("Bericht als PDF …", lambda: self.exportiere("pdf")),
-                          m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
-                          m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", experimentalteil=True)),
-                          m.addAction("Frühere Stände …", self.zeige_staende)]
+        self.braucht_e = [duplizieren, m.addAction(t("Ansatz planen …"), lambda: self.plane_ansatz(self.e)),
+                          m.addAction(t("Versuchsreihe anlegen …"), lambda: self.neue_reihe(self.e)), kuerzel(t("Ansatzzettel drucken …"), "Ctrl+P", self.drucke_zettel),
+                          m.addAction(t("Bericht als Word …"), lambda: self.exportiere("docx")),
+                          m.addAction(t("Bericht als PDF …"), lambda: self.exportiere("pdf")),
+                          m.addAction(t("Bericht als Markdown …"), lambda: self.exportiere("md")),
+                          m.addAction(t("Experimentalteil als Word …"), lambda: self.exportiere("docx", experimentalteil=True)),
+                          m.addAction(t("Frühere Stände …"), self.zeige_staende)]
         m.addSeparator()
-        m.addAction("Backup jetzt erstellen", self.backup)
-        m.addAction("Backup-Ordner (Cloud) wählen …", self.waehle_backup)
-        m.addAction("Backup wiederherstellen …", self.stelle_her)
+        m.addAction(t("Backup jetzt erstellen"), self.backup)
+        m.addAction(t("Backup-Ordner (Cloud) wählen …"), self.waehle_backup)
+        m.addAction(t("Backup wiederherstellen …"), self.stelle_her)
         m.addSeparator()
-        m.addAction("Journal-Ordner öffnen …", self.waehle_journal)
-        m.addAction(f"Nach Updates suchen (Version {__version__})", lambda: self.suche_update(True))
+        m.addAction(t("Journal-Ordner öffnen …"), self.waehle_journal)
+        m.addAction(t("Nach Updates suchen (Version {version})", version=__version__), lambda: self.suche_update(True))
         m.addSeparator()
-        m.addAction("Papierkorb …", self.zeige_papierkorb)
-        self.braucht_e.append(m.addAction("Reaktion löschen …", self.loesche))
+        m.addAction(t("Papierkorb …"), self.zeige_papierkorb)
+        self.braucht_e.append(m.addAction(t("Reaktion löschen …"), self.loesche))
+        self._sprachmenue(m)
         return m
+
+    def _sprachmenue(self, m: QtWidgets.QMenu) -> None:
+        """Titel und Einträge stehen immer in ihrer eigenen Sprache, damit man sie in jeder findet."""
+        sm = m.addMenu("Sprache / Language")
+        jetzt = "de" if sprache.deutsch() else "en"
+        for schluessel, texte in (("sprache", ("Programm: Deutsch", "Program: English")),  # de
+                                  ("berichtsprache", ("Berichte: Deutsch", "Reports: English"))):  # de
+            gruppe = QtGui.QActionGroup(sm)
+            gewaehlt = einstellungen().value(schluessel, "") or jetzt  # Berichte ohne eigene Wahl: wie das Programm
+            for code, text in zip(sprache.SPRACHEN, texte):
+                a = sm.addAction(text)
+                a.setCheckable(True)
+                a.setChecked(code == gewaehlt)
+                gruppe.addAction(a)
+                a.triggered.connect(lambda _=False, k=schluessel, c=code: self._setze_sprache(k, c))
+            sm.addSeparator()
+
+    def _setze_sprache(self, schluessel: str, code: str) -> None:
+        einstellungen().setValue(schluessel, code)
+        if schluessel == "sprache" and (code == "de") != sprache.deutsch():
+            QtWidgets.QMessageBox.information(self, "Sprache / Language",
+                                              "Die Sprache gilt nach einem Neustart des Programms.\n\n"  # de
+                                              "The language takes effect after restarting the program.")
+
+    def _in_berichtssprache(self, tun):
+        """``tun()`` mit der Sprache für Berichte; Peakwerks Spektrenbilder ziehen mit."""
+        code = einstellungen().value("berichtsprache", "") or ("de" if sprache.deutsch() else "en")
+        vorher = sprache.i18n.LANG
+        with sprache.fuer_bericht(code):
+            sprache.i18n.set_language(code)
+            try:
+                return tun()
+            finally:
+                sprache.i18n.set_language(vorher)
+
+    @staticmethod
+    def _datum(d: datetime, uhrzeit: bool = True) -> str:
+        # Monatsnamen selbst: Qt stellt die Locale des Rechners ein
+        tag = f"{d:%d.%m.%Y}" if sprache.deutsch() else f"{d.day} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[d.month - 1]} {d.year}"
+        return tag + (("" if sprache.deutsch() else ",") + f" {d:%H:%M}" if uhrzeit else "")
 
     def melde(self, text: str) -> None:
         self.hinweis.setText(text)
@@ -2063,7 +2105,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         sperre = QtCore.QLockFile(str(ordner / "journal.lock"))
         sperre.setStaleLockTime(0)
         if not sperre.tryLock(100):
-            raise OSError(f"Das Journal „{ordner}“ ist schon in einem anderen Fenster geöffnet.")
+            raise OSError(t("Das Journal „{ordner}“ ist schon in einem anderen Fenster geöffnet.", ordner=ordner))
         self.journal = Journal(ordner)
         if self._sperre:
             self._sperre.unlock()
@@ -2073,13 +2115,13 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._filter_aus()
         self._zeige_liste()
         self._zeige()
-        self.melde("Nicht lesbar, bitte aus einem Backup zurückholen:\n" + "\n".join(self.journal.fehler)
+        self.melde(t("Nicht lesbar, bitte aus einem Backup zurückholen:\n{liste}", liste="\n".join(self.journal.fehler))
                    if self.journal.fehler else "")
         self._zeige_backup()
         return True
 
     def waehle_journal(self) -> None:
-        if ordner := QtWidgets.QFileDialog.getExistingDirectory(self, "Journal-Ordner", str(self.journal.ordner)):
+        if ordner := QtWidgets.QFileDialog.getExistingDirectory(self, t("Journal-Ordner"), str(self.journal.ordner)):
             self.oeffne_journal(Path(ordner))
 
     # -------------------------------------------------------------- Suchen und Filtern
@@ -2100,7 +2142,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             if status and e.status != status or begriff and not traegt(e) and begriff not in " ".join(
                     (e.id, kern.anzeigename(e, ""), e.text, *(x for r in e.rows for x in (r.name, r.cas, r.formula, r.herkunft)),
                      *e.analysen.values(), *(x for z in e.literatur for x in (z.text, z.link)),
-                     *(p.name for p in j.pfad(e.projekt)))).lower() or not eigenschaften(e):
+                     *(p.name for p in j.pfad(e.projekt)),
+                     *(() if sprache.deutsch() else (t(e.status), *(sprache.stoffname(r.name) for r in e.rows))))).lower() or not eigenschaften(e):
                 continue
             if fund := suche.finde(self.struktur, e) if self.struktur else (False, ""):
                 treffer[e.id] = fund
@@ -2155,14 +2198,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _filterworte(self, kriterien: Kriterien) -> list[str]:
         """Wonach gefiltert ist, in Worten."""
         status = self.statusfilter.currentData()
-        return [*(["Struktursuche läuft"] if self.struktur else []), *([f"Status „{status}“"] if status else []),
-                *([f"Text „{self.suche.text().strip()}“"] if self.suche.text().strip() else []), *worte(kriterien)]
+        return [*([t("Struktursuche läuft")] if self.struktur else []), *([t("Status „{status}“", status=t(status))] if status else []),
+                *([t("Text „{begriff}“", begriff=self.suche.text().strip())] if self.suche.text().strip() else []), *worte(kriterien)]
 
     def _zeige_filterhinweis(self, anzahl: int) -> None:
         was = self._filterworte(self.kriterien)
         self.filterhinweis.setVisible(bool(was))
-        self.filtertext.setText(f"<b>Gefiltert:</b> {html.escape(', '.join(was))}<br>"
-                                f"{anzahl} von {len(self.journal.experimente)} Reaktionen passen")
+        self.filtertext.setText(f"<b>{t('Gefiltert:')}</b> {html.escape(', '.join(was))}<br>"
+                                + t("{anzahl} von {gesamt} Reaktionen passen", anzahl=anzahl, gesamt=len(self.journal.experimente)))
         for w in (self.musterbild, self.struktur_aus):
             w.setVisible(bool(self.struktur))
         self.filter_aus.setVisible(self.kriterien != Kriterien())
@@ -2193,8 +2236,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 schrift = item.font(0)
                 schrift.setBold(True)
                 item.setFont(0, schrift)
-                plus = QtWidgets.QToolButton(text="+", toolTip="Reaktion oder Unterprojekt hinzufügen",
-                                             accessibleName=f"In {p.name} hinzufügen")
+                plus = QtWidgets.QToolButton(text="+", toolTip=t("Reaktion oder Unterprojekt hinzufügen"),
+                                             accessibleName=t("In {name} hinzufügen", name=p.name))
                 plus.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Fokus darauf gälte als Klick aufs Projekt; Tastatur: Menü der Zeile
                 plus.clicked.connect(lambda: self._neu_menue(p).exec(plus.mapToGlobal(plus.rect().bottomLeft())))
                 baum.setItemWidget(item, 1, plus)
@@ -2222,7 +2265,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _zeige_uebersicht(self, passend: dict | None = None) -> None:
         j, gefiltert = self.journal, self._gefiltert()
         weg = j.pfad(self.projekt)
-        self.kopftitel.setText(" / ".join(p.name for p in weg) or ("Suchergebnis" if gefiltert else "Zuletzt bearbeitet"))
+        self.kopftitel.setText(" / ".join(p.name for p in weg) or (t("Suchergebnis") if gefiltert else t("Zuletzt bearbeitet")))
         passend = self._treffer() if passend is None else passend
         zeiten = {e.id: j.geaendert(e) for e in j.experimente.values()}
         treffer = sorted((e for e in j.experimente.values() if e.id in passend and (not weg or weg[-1] in j.pfad(e.projekt))),
@@ -2230,8 +2273,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         eintraege = []
         for e in treffer if weg or gefiltert else treffer[:15]:
             ort = " / ".join(p.name for p in j.pfad(e.projekt))
-            teile = (kern.anzeigename(e), " · ".join(filter(None, (e.id, e.status, suche.ausbeuten(e)))),
-                     " · ".join(filter(None, (ort, f"geändert {zeiten[e.id]:%d.%m.%Y %H:%M}"))), passend[e.id][1])
+            teile = (kern.anzeigename(e), " · ".join(filter(None, (e.id, t(e.status), suche.ausbeuten(e)))),
+                     " · ".join(filter(None, (ort, t("geändert {zeit}", zeit=self._datum(zeiten[e.id]))))), passend[e.id][1])
             eintraege.append((e, "\n".join(filter(None, teile)), nummern.von(j, e)))
         self.uebersicht.zeige(eintraege)
         self.uebersicht.setVisible(bool(treffer))
@@ -2246,8 +2289,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _markiert(self) -> None:
         n = len(self.uebersicht.selectedItems())
-        self.markiert_text.setText(f"{n} markiert" + (" – mit Strg+Klick eine weitere wählen" if n == 1 else "") if n
-                                   else "Strg+Klick markiert mehrere Reaktionen zum Vergleichen.")
+        self.markiert_text.setText((t("1 markiert – mit Strg+Klick eine weitere wählen") if n == 1 else t("{n} markiert", n=n)) if n
+                                   else t("Strg+Klick markiert mehrere Reaktionen zum Vergleichen."))
         self.markiert_text.setVisible(self.uebersicht.count() > 1)
         self.vergleichen_knopf.setVisible(n > 1)
         self.aufheben_knopf.setVisible(n > 0)
@@ -2267,15 +2310,15 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zeige_vergleich(self, experimente: list[Experiment]) -> None:
         self.vergleich.zeige(experimente, [self._schemabild(e, vergleich.BILD) for e in experimente])
-        self.kopftitel.setText(f"Vergleich von {len(experimente)} Ansätzen")
+        self.kopftitel.setText(t("Vergleich von {n} Ansätzen", n=len(experimente)))
         self.start.setCurrentWidget(self.vergleich)
         self.klicksperre.starte()
 
     def vergleiche_aehnliche(self, e: Experiment) -> None:
         andere = suche.aehnliche(e, self.journal.experimente.values())
         if not andere:
-            self.melde("Keine andere Reaktion mit gleichem Produkt gefunden." if any(s.role == kern.PRODUKT and s.smiles for s in e.rows)
-                       else "Zum Vergleich braucht die Reaktion ein Produkt mit Struktur.")
+            self.melde(t("Keine andere Reaktion mit gleichem Produkt gefunden.") if any(s.role == kern.PRODUKT and s.smiles for s in e.rows)
+                       else t("Zum Vergleich braucht die Reaktion ein Produkt mit Struktur."))
             return
         self.vergleiche([e, *sorted(andere, key=self.journal.geaendert, reverse=True)])
 
@@ -2294,10 +2337,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
             ids = {p.id for p in self.journal.projekte if any(q.id == projekt for q in self.journal.pfad(p.id))}
             ziele = netz.ziele([e for e in self.journal.experimente.values() if e.projekt in ids])
         if not ziele:
-            self.melde("Für den Syntheseweg braucht es ein Produkt mit Struktur.")
+            self.melde(t("Für den Syntheseweg braucht es ein Produkt mit Struktur."))
             return
         self.syntheseseite.zeige(netz, ziele)
-        self.kopftitel.setText(" / ".join(["Syntheseweg", *(p.name for p in self.journal.pfad(projekt))]))
+        self.kopftitel.setText(" / ".join([t("Syntheseweg"), *(p.name for p in self.journal.pfad(projekt))]))
         self.start.setCurrentWidget(self.syntheseseite)
         self.klicksperre.starte()
 
@@ -2305,7 +2348,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def neue_reihe(self, e: Experiment) -> None:
         def waehle(rolle: str) -> Stoff | None:
             d = NeuDialog(dialog, rolle, self.journal.loesungsmittel() if rolle == kern.LOESUNGSMITTEL else self.journal.molekuele)
-            d.setWindowTitle(f"{rolle} wählen")
+            d.setWindowTitle(t(f"{rolle} wählen"))  # je Rolle ein Eintrag im Wörterbuch
             if not d.exec():
                 return None
             self._merke_stoff(d.stoff)
@@ -2316,14 +2359,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
         dialog = reihe.ReiheDialog(self, e, waehle)
         if not dialog.exec() or not self.speichere():
             return
-        p = kern.Projekt(dialog.name.text().strip() or "Versuchsreihe", e.projekt)
+        p = kern.Projekt(dialog.name.text().strip() or t("Versuchsreihe"), e.projekt)
         try:
             self.journal.projekte.append(p)
             self.journal.speichere_projekte()
             for x in dialog.ergebnis():
                 self.journal.dupliziere(x, p.id, True)
         except OSError as err:
-            melde(self, f"Die Versuchsreihe wurde nicht vollständig angelegt:\n{err}")
+            melde(self, t("Die Versuchsreihe wurde nicht vollständig angelegt:\n{err}", err=err))
         self._zeige_neu(p.id)
         self.zeige_ergebnisse(p)
 
@@ -2332,24 +2375,26 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zeige_reihe(self, projekt: str, titel: str, experimente: list[Experiment]) -> None:
         if not experimente:
-            self.melde("In diesem Projekt gibt es noch keine Reaktion.")
+            self.melde(t("In diesem Projekt gibt es noch keine Reaktion."))
             return
         self._schliesse_und(projekt, lambda: self._reihe_da(titel, experimente))
 
     def _reihe_da(self, titel: str, experimente: list[Experiment]) -> None:
         self.reihenseite.zeige(titel, experimente, nummern.von_allen(self.journal, experimente))
-        self.kopftitel.setText(f"Ergebnisse: {titel}")
+        self.kopftitel.setText(t("Ergebnisse: {titel}", titel=titel))
         self.start.setCurrentWidget(self.reihenseite)
         self.klicksperre.starte()
 
     def _reihe_als_word(self) -> None:
-        s = self.reihenseite
-        if (ziel := self._zieldatei(f"{s.titel} Ergebnisse", "docx")) is None:
+        s, auswahl = self.reihenseite, t("Auswahl")
+        # „Auswahl“ kommt aus dem Programm und gehört in die Berichtssprache, ein Projektname bleibt
+        titel, name = self._in_berichtssprache(lambda: (x := t("Auswahl") if s.titel == auswahl else s.titel, t("{titel} Ergebnisse", titel=x)))
+        if (ziel := self._zieldatei(name, "docx")) is None:
             return
         try:
-            bericht.schreibe(bericht.ergebnistabelle(s.titel, s.experimente, s.nummern), ziel)
+            self._in_berichtssprache(lambda: bericht.schreibe(bericht.ergebnistabelle(titel, s.experimente, s.nummern), ziel))
         except OSError as err:
-            melde(self, f"Die Tabelle wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}")
+            melde(self, t("Die Tabelle wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}", err=err))
             return
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
 
@@ -2359,7 +2404,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zeige_abgabe(self, p: kern.Projekt) -> None:
         self.abgabe.lade(self.journal, bericht.reihenfolge(self.journal, p, _natuerlich))
-        self.kopftitel.setText(" / ".join(["Fertig zum Abgeben?", *(q.name for q in self.journal.pfad(p.id))]))
+        self.kopftitel.setText(" / ".join([t("Fertig zum Abgeben?"), *(q.name for q in self.journal.pfad(p.id))]))
         self.start.setCurrentWidget(self.abgabe)
         self.abgabe.tabelle.setFocus()  # sonst bliebe die Eingabe im Suchfeld, und Esc täte nichts
         self.klicksperre.starte()
@@ -2371,10 +2416,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         e, markierte = self.journal.experimente[item.data(Qt.ItemDataRole.UserRole)], self._markierte()
         m = QtWidgets.QMenu(self)
         if len(markierte) > 1:
-            m.addAction(f"{len(markierte)} markierte vergleichen", lambda: self.vergleiche(markierte))
-            m.addAction(f"{len(markierte)} markierte als Ergebnistabelle",
-                        lambda: self._zeige_reihe(self.projekt, "Auswahl", sorted(markierte, key=lambda x: (len(x.id), x.id))))
-        m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(e))
+            m.addAction(t("{n} markierte vergleichen", n=len(markierte)), lambda: self.vergleiche(markierte))
+            m.addAction(t("{n} markierte als Ergebnistabelle", n=len(markierte)),
+                        lambda: self._zeige_reihe(self.projekt, t("Auswahl"), sorted(markierte, key=lambda x: (len(x.id), x.id))))
+        m.addAction(t("Mit ähnlichen Ansätzen vergleichen"), lambda: self.vergleiche_aehnliche(e))
         m.exec(self.uebersicht.viewport().mapToGlobal(punkt))
 
     def zeige_letzte(self) -> None:
@@ -2410,8 +2455,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     @staticmethod
     def _beschrifte(item, e: Experiment) -> None:
-        item.setText(0, f"{kern.anzeigename(e)}\n{e.id} · {e.status}")
-        item.setToolTip(0, f"{kern.anzeigename(e, '')}\n{datetime.fromisoformat(e.angelegt):%d.%m.%Y}".strip())
+        item.setText(0, f"{kern.anzeigename(e)}\n{e.id} · {t(e.status)}")
+        item.setToolTip(0, f"{kern.anzeigename(e, '')}\n{Hauptfenster._datum(datetime.fromisoformat(e.angelegt), False)}".strip())
 
     def _eintrag(self, e: Experiment):
         it = QtWidgets.QTreeWidgetItemIterator(self.liste)
@@ -2501,7 +2546,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         try:
             e, hinweis = papierkorb.hole_zurueck(self.journal, d.eintrag)
         except OSError as err:
-            self.melde(f"Nicht zurückgeholt:\n{err}")
+            self.melde(t("Nicht zurückgeholt:\n{err}", err=err))
             return
         self.e = e
         self._zeige_neu(e.projekt)
@@ -2521,7 +2566,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def plane_ansatz(self, e: Experiment) -> None:
         """Einwaagen aus gewünschter Menge Produkt und Ausbeute zurückrechnen; je Stufe entsteht eine neue geplante Reaktion."""
         if all(r.role != kern.PRODUKT for r in e.rows):
-            self.melde("Zum Planen braucht die Reaktion ein Produkt.")
+            self.melde(t("Zum Planen braucht die Reaktion ein Produkt."))
             return
         d = planen.Dialog(self, e, self.journal)
         if not d.exec() or not self.speichere():
@@ -2545,17 +2590,17 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     # -------------------------------------------------------------- Projekte
     def _projektname(self, titel: str, vorher: str = "") -> str:
-        name, ok = QtWidgets.QInputDialog.getText(self, titel, "Name", text=vorher)
+        name, ok = QtWidgets.QInputDialog.getText(self, titel, t("Name"), text=vorher)
         return name.strip() if ok else ""
 
     def neues_projekt(self, eltern: str = "") -> None:
-        if name := self._projektname("Neues Unterprojekt" if eltern else "Neues Projekt"):
+        if name := self._projektname(t("Neues Unterprojekt") if eltern else t("Neues Projekt")):
             self.journal.projekte.append(kern.Projekt(name, eltern))
             self.journal.speichere_projekte()
             self._zeige_neu(eltern)
 
     def _benenne_um(self, p: kern.Projekt) -> None:
-        if name := self._projektname("Projekt umbenennen", p.name):
+        if name := self._projektname(t("Projekt umbenennen"), p.name):
             p.name = name
             self.journal.speichere_projekte()
             self._zeige_liste()
@@ -2564,7 +2609,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _loesche_projekt(self, p: kern.Projekt) -> None:
         if not self.journal.ist_leer(p):
-            self.melde(f"„{p.name}“ ist nicht leer. Zuerst die Unterprojekte und Reaktionen verschieben oder löschen.")
+            self.melde(t("„{name}“ ist nicht leer. Zuerst die Unterprojekte und Reaktionen verschieben oder löschen.", name=p.name))
             return
         self.journal.projekte.remove(p)
         self.journal.speichere_projekte()
@@ -2575,10 +2620,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
             p = next(p for p in self.journal.projekte if p.id == kennung)
             anders = nummern.verschiebe(self.journal, p, ziel)
             if anders is None:
-                self.melde("Ein Projekt lässt sich nicht in sich selbst verschieben.")
+                self.melde(t("Ein Projekt lässt sich nicht in sich selbst verschieben."))
             elif anders:
-                self.melde("Stoffnummern bitte prüfen: Das Zielprojekt ist schon anders nummeriert. "
-                           f"Stoffe mit anderer Nummer als bisher: {anders}")
+                self.melde(t("Stoffnummern bitte prüfen: Das Zielprojekt ist schon anders nummeriert. "
+                             "Stoffe mit anderer Nummer als bisher: {anders}", anders=anders))
         else:
             e = self.journal.experimente[kennung]
             e.projekt = ziel
@@ -2590,20 +2635,20 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _neu_menue(self, p: kern.Projekt) -> QtWidgets.QMenu:
         m = QtWidgets.QMenu(self)
-        m.addAction("Reaktion", lambda: self.neue_reaktion(p.id))
-        m.addAction("Unterprojekt …", lambda: self.neues_projekt(p.id))
+        m.addAction(t("Reaktion"), lambda: self.neue_reaktion(p.id))
+        m.addAction(t("Unterprojekt …"), lambda: self.neues_projekt(p.id))
         return m
 
     def _baummenue(self, punkt) -> None:
         item = self.liste.itemAt(punkt)
         if item and (nummer := item.data(0, self.liste.EXPERIMENT)):
             m = QtWidgets.QMenu(self)
-            m.addAction("Duplizieren …", lambda: self.dupliziere(self.journal.experimente[nummer]))
-            m.addAction("Versuchsreihe anlegen …", lambda: self.neue_reihe(self.journal.experimente[nummer]))
-            m.addAction("Mit ähnlichen Ansätzen vergleichen", lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
+            m.addAction(t("Duplizieren …"), lambda: self.dupliziere(self.journal.experimente[nummer]))
+            m.addAction(t("Versuchsreihe anlegen …"), lambda: self.neue_reihe(self.journal.experimente[nummer]))
+            m.addAction(t("Mit ähnlichen Ansätzen vergleichen"), lambda: self.vergleiche_aehnliche(self.journal.experimente[nummer]))
             x = self.journal.experimente[nummer]
-            m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(x.projekt, x))
-            m.addAction("Ansatz planen …", lambda: self.plane_ansatz(x))
+            m.addAction(t("Syntheseweg …"), lambda: self.zeige_syntheseweg(x.projekt, x))
+            m.addAction(t("Ansatz planen …"), lambda: self.plane_ansatz(x))
             m.exec(self.liste.viewport().mapToGlobal(punkt))
             return
         kennung = item.data(0, self.liste.PROJEKT) if item else None
@@ -2612,15 +2657,15 @@ class Hauptfenster(QtWidgets.QMainWindow):
         p = next(p for p in self.journal.projekte if p.id == kennung)
         m = self._neu_menue(p)
         m.addSeparator()
-        m.addAction("Ergebnistabelle", lambda: self.zeige_ergebnisse(p))
-        m.addAction("Syntheseweg …", lambda: self.zeige_syntheseweg(p.id))
-        m.addAction("Fertig zum Abgeben? …", lambda: self.zeige_abgabe(p))
-        m.addAction("Stoffnummern …", lambda: self.stoffnummern(p))
-        m.addAction("Umbenennen …", lambda: self._benenne_um(p))
-        m.addAction("Löschen", lambda: self._loesche_projekt(p))
+        m.addAction(t("Ergebnistabelle"), lambda: self.zeige_ergebnisse(p))
+        m.addAction(t("Syntheseweg …"), lambda: self.zeige_syntheseweg(p.id))
+        m.addAction(t("Fertig zum Abgeben? …"), lambda: self.zeige_abgabe(p))
+        m.addAction(t("Stoffnummern …"), lambda: self.stoffnummern(p))
+        m.addAction(t("Umbenennen …"), lambda: self._benenne_um(p))
+        m.addAction(t("Löschen"), lambda: self._loesche_projekt(p))
         m.addSeparator()
         for text, endung in (("Word", "docx"), ("PDF", "pdf"), ("Markdown", "md")):
-            m.addAction(f"Projektbericht als {text} …", lambda _=False, x=endung: self.exportiere(x, p))
+            m.addAction(t("Projektbericht als {format} …", format=text), lambda _=False, x=endung: self.exportiere(x, p))
         m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", p, experimentalteil=True))
         m.exec(self.liste.viewport().mapToGlobal(punkt))
 
@@ -2637,7 +2682,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.journal.speichere_projekte()
         except OSError as err:
             oben.nummern = vorher
-            melde(self, f"Die Stoffnummern wurden nicht gespeichert:\n{err}")
+            melde(self, t("Die Stoffnummern wurden nicht gespeichert:\n{err}", err=err))
             return
         self._zeige_liste()
         if self.e:
@@ -2647,8 +2692,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         return schemabild(e, groesse, nummern.von(self.journal, e))
 
     def loesche(self) -> None:
-        frage = QtWidgets.QMessageBox.question(self, "Reaktion löschen", f"„{kern.anzeigename(self.e, self.e.id)}“ mit allen Messdaten in "
-                                               "den Ordner „Papierkorb“ des Journals verschieben?")
+        frage = QtWidgets.QMessageBox.question(self, t("Reaktion löschen"), t("„{name}“ mit allen Messdaten in den Ordner „Papierkorb“ des "
+                                               "Journals verschieben?", name=kern.anzeigename(self.e, self.e.id)))
         if frage == QtWidgets.QMessageBox.StandardButton.Yes:
             if not self.speichere():
                 return
@@ -2658,7 +2703,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             try:
                 self.journal.loesche(self.e)
             except OSError as err:
-                self.melde(f"Nicht gelöscht, eine Datei ist noch in einem anderen Programm geöffnet:\n{err}")
+                self.melde(t("Nicht gelöscht, eine Datei ist noch in einem anderen Programm geöffnet:\n{err}", err=err))
                 return
             self.e, self.projekt, self._ungespeichert = None, "", False
             self._zeige_liste()
@@ -2680,7 +2725,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.titel.setText(e.name if e else "")
         self.gespeichert.setText("")
         if e:
-            self.status.setCurrentText(e.status)
+            if (i := self.status.findData(e.status)) >= 0:
+                self.status.setCurrentIndex(i)
             self._zeige_info()
             self.temperatur.setText(e.temperatur)
             self.zeit.setText(e.zeit)
@@ -2725,8 +2771,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             plus.setVisible(not an)
 
     def _zeige_info(self) -> None:
-        self.info.setText(" · ".join([" / ".join(p.name for p in self.journal.pfad(self.e.projekt)) or "Ohne Projekt",
-                                      self.e.id, f"angelegt {bericht.zeitpunkt(self.e.angelegt)}"]))
+        self.info.setText(" · ".join([" / ".join(p.name for p in self.journal.pfad(self.e.projekt)) or t("Ohne Projekt"),
+                                      self.e.id, t("angelegt {zeit}", zeit=self._datum(datetime.fromisoformat(self.e.angelegt)))]))
 
     def _neue_literatur(self, eingabe: str) -> None:
         e, z = self.e, kern.Literatur.lies(eingabe)
@@ -2742,8 +2788,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         if isinstance(ergebnis, Exception):
             if e is self.e:
-                self.melde("Zur DOI kamen keine Angaben (offline oder nicht bei Crossref). Der Link ist gespeichert, "
-                           "die Quelle lässt sich von Hand eintragen.")
+                self.melde(t("Zur DOI kamen keine Angaben (offline oder nicht bei Crossref). Der Link ist gespeichert, "
+                             "die Quelle lässt sich von Hand eintragen."))
             return
         z.text = ergebnis
         if e is self.e:
@@ -2753,14 +2799,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.journal.speichere(e)
 
     def _zeige_schema(self) -> None:
-        self.titel.setPlaceholderText(kern.vorschlag(self.e) or "Name des Experiments")  # grau: nur Vorschlag
+        self.titel.setPlaceholderText(kern.vorschlag(self.e) or t("Name des Experiments"))  # grau: nur Vorschlag
         self.schema.zeige(self.e, nummern.von(self.journal, self.e))
         self.auswerten.stoffe_geaendert()
         c = kern.konzentration(self.e.rows)
-        self.konzentration.setText(f"Konzentration: {c[0]}" if c else "")
-        self.konzentration.setToolTip(f"{c[1]}\nGezählt werden Lösungsmittel und Lösungen, nicht reine flüssige Stoffe." if c else "")
+        self.konzentration.setText(t("Konzentration: {wert}", wert=c[0]) if c else "")
+        self.konzentration.setToolTip(t("{woraus}\nGezählt werden Lösungsmittel und Lösungen, nicht reine flüssige Stoffe.", woraus=c[1]) if c else "")
         self.konzentration.setVisible(bool(c))
-        self.warnung.setText(" ".join(kern.rechne(self.e.rows).warnings) if any(r.value for r in self.e.rows) else "")
+        self.warnung.setText(" ".join(map(sprache.i18n.tr, kern.rechne(self.e.rows).warnings)) if any(r.value for r in self.e.rows) else "")
 
     def _neuer_stoff(self, rolle: str) -> None:
         d = NeuDialog(self, rolle, self.journal.loesungsmittel() if rolle == kern.LOESUNGSMITTEL else self.journal.molekuele)
@@ -2862,13 +2908,13 @@ class Hauptfenster(QtWidgets.QMainWindow):
             try:
                 journal.speichere(e)
             except OSError as err:
-                self.melde(f"Speichern hat nicht geklappt: {err}")
+                self.melde(t("Speichern hat nicht geklappt: {err}", err=err))
 
     def _geaendert(self) -> None:
         if self._laedt or self.e is None:
             return
         e = self.e
-        e.name, e.status, e.text = self.titel.text().strip(), self.status.currentText(), self.text.toPlainText()
+        e.name, e.status, e.text = self.titel.text().strip(), self.status.currentData(), self.text.toPlainText()
         e.temperatur, e.zeit = self.temperatur.text().strip(), self.zeit.text().strip()
         if self.sender() not in (self.text, self.dc, self.aufreinigung):
             self._zeige_schema()
@@ -2880,7 +2926,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._merke()
 
     def _merke(self) -> None:
-        self.gespeichert.setText("Speichert …")
+        self.gespeichert.setText(t("Speichert …"))
         self.speicheruhr.start()
 
     def speichere(self) -> bool:
@@ -2894,38 +2940,38 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 self.journal.speichere_molekuele()
                 self._molekuele_ungespeichert = False
         except OSError as err:
-            self.gespeichert.setText("Nicht gespeichert")
-            self.melde(f"Speichern hat nicht geklappt, neuer Versuch folgt: {err}")
+            self.gespeichert.setText(t("Nicht gespeichert"))
+            self.melde(t("Speichern hat nicht geklappt, neuer Versuch folgt: {err}", err=err))
             self.speicheruhr.start(5000)
             return False
         if self.messung and not self.messung.speichere():
             return False
-        if self.gespeichert.text() == "Nicht gespeichert":
+        if self.gespeichert.text() == t("Nicht gespeichert"):
             self.melde("")
         self.speicheruhr.setInterval(800)
         if self.e:
-            self.gespeichert.setText("Gespeichert")
+            self.gespeichert.setText(t("Gespeichert"))
         return True
 
     # -------------------------------------------------------------- Analytik
     def _zeige_dateien(self) -> None:
-        t, dateien = self.analytik.tabelle, self.journal.dateien(self.e)
-        t.blockSignals(True)
-        t.setRowCount(len(dateien))
-        t.setColumnWidth(2, 110)
+        tab, dateien = self.analytik.tabelle, self.journal.dateien(self.e)
+        tab.blockSignals(True)
+        tab.setRowCount(len(dateien))
+        tab.setColumnWidth(2, 110)
         for i, p in enumerate(dateien):
-            knopf = ui.button(p.name.replace("&", "&&"), lambda p=p: self.oeffne_datei(p), "Öffnen")
+            knopf = ui.button(p.name.replace("&", "&&"), lambda p=p: self.oeffne_datei(p), t("Öffnen"))
             knopf.setObjectName("datei")
-            t.setCellWidget(i, 0, knopf)
+            tab.setCellWidget(i, 0, knopf)
             item = QtWidgets.QTableWidgetItem(self.e.analysen.get(p.name, ""))
             item.setData(Qt.ItemDataRole.UserRole, p.name)
-            item.setToolTip("z. B. ¹H-NMR, CDCl₃, Rohprodukt")
-            t.setItem(i, 1, item)
-            t.setCellWidget(i, 2, ui.button("Entfernen", lambda p=p: self._entferne_datei(p)))
-            t.setRowHeight(i, 40)
-        t.blockSignals(False)
-        t.setFixedHeight(t.horizontalHeader().sizeHint().height() + 40 * len(dateien) + 4)
-        t.setVisible(bool(dateien))
+            item.setToolTip(t("z. B. ¹H-NMR, CDCl₃, Rohprodukt"))
+            tab.setItem(i, 1, item)
+            tab.setCellWidget(i, 2, ui.button(t("Entfernen"), lambda p=p: self._entferne_datei(p)))
+            tab.setRowHeight(i, 40)
+        tab.blockSignals(False)
+        tab.setFixedHeight(tab.horizontalHeader().sizeHint().height() + 40 * len(dateien) + 4)
+        tab.setVisible(bool(dateien))
         streifen = self.analytik.bilder
         streifen.clear()
         for p in dateien:
@@ -2935,7 +2981,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 pixmap.setDevicePixelRatio(2)
                 item = QtWidgets.QListWidgetItem(QtGui.QIcon(pixmap), titel, streifen)
                 item.setData(Qt.ItemDataRole.UserRole, p)
-                item.setToolTip(f"{titel} – Klick zeigt das Foto groß")
+                item.setToolTip(t("{titel} – Klick zeigt das Foto groß", titel=titel))
         self.analytik.passe_an()
         self.auswerten.zeige(self.e, dateien)
         self._suche_fotos()
@@ -2957,7 +3003,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _fotos_da(self, fund) -> None:
         self._fotosuche = False
         neu = 0 if isinstance(fund, Exception) else fund.neu + fund.heic
-        self.analytik.handyfotos.setText(f"Handyfotos ({neu} neu) …" if neu else "Handyfotos …")
+        self.analytik.handyfotos.setText(t("Handyfotos ({neu} neu) …", neu=neu) if neu else t("Handyfotos …"))
         if self._fotosuche_nochmal:
             self._fotosuche_nochmal = False
             self._suche_fotos()
@@ -2965,7 +3011,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _waehle_fotoordner(self) -> Path | None:
         start = self._fotoordner() or os.environ.get("OneDrive") or Path.home()
         ordner = QtWidgets.QFileDialog.getExistingDirectory(
-            self, "Ordner wählen, in den dein Handy Fotos lädt (z. B. OneDrive → Bilder → Eigene Aufnahmen)", str(start))
+            self, t("Ordner wählen, in den dein Handy Fotos lädt (z. B. OneDrive → Bilder → Eigene Aufnahmen)"), str(start))
         if ordner:
             einstellungen().setValue("fotoordner", ordner)
         return Path(ordner) if ordner else None
@@ -2983,7 +3029,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if e is not self.e or self.seiten.currentIndex() != 1:  # inzwischen woanders
             return
         if isinstance(fund, Exception):
-            self.melde(f"Der Ordner mit den Handyfotos ist nicht erreichbar: {ordner}")
+            self.melde(t("Der Ordner mit den Handyfotos ist nicht erreichbar: {ordner}", ordner=ordner))
             if self._waehle_fotoordner():
                 self.melde("")
                 self.zeige_handyfotos()
@@ -3003,12 +3049,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def fuege_bild_ein(self) -> None:
         bild = QtWidgets.QApplication.clipboard().image()
         if bild.isNull():
-            self.melde("In der Zwischenablage ist kein Bild. Fotos lassen sich auch als Datei in das Feld „Analytik“ ziehen.")
+            self.melde(t("In der Zwischenablage ist kein Bild. Fotos lassen sich auch als Datei in das Feld „Analytik“ ziehen."))
             return
         with tempfile.TemporaryDirectory() as tmp:
-            datei = Path(tmp) / f"Bild {datetime.now():%Y-%m-%d %H%M%S}.png"
+            datei = Path(tmp) / t("Bild {zeit}.png", zeit=f"{datetime.now():%Y-%m-%d %H%M%S}")
             if not bild.save(str(datei), "PNG"):
-                self.melde("Das Bild ließ sich nicht speichern.")
+                self.melde(t("Das Bild ließ sich nicht speichern."))
                 return
             self.haenge_an([datei])
 
@@ -3034,12 +3080,12 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 foto.setText(self.e.analysen.get(pfad.name) or pfad.stem)
 
     def _entferne_datei(self, p: Path) -> None:
-        if QtWidgets.QMessageBox.question(self, "Messung entfernen", f"„{p.name}“ in den Papierkorb des Journals verschieben?"
+        if QtWidgets.QMessageBox.question(self, t("Messung entfernen"), t("„{name}“ in den Papierkorb des Journals verschieben?", name=p.name)
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             try:
                 self.journal.entferne_datei(self.e, p)
             except OSError as err:
-                self.melde(f"„{p.name}“ nicht entfernt, die Datei ist noch geöffnet:\n{err}")
+                self.melde(t("„{name}“ nicht entfernt, die Datei ist noch geöffnet:\n{err}", name=p.name, err=err))
                 return
             self._geaendert()
             QtCore.QTimer.singleShot(0, self, self._zeige_dateien)
@@ -3057,7 +3103,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.melde("")
         if p.suffix.lower() in EXTERN:
             if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p))):
-                self.melde(f"„{p.name}“ ließ sich nicht öffnen.")
+                self.melde(t("„{name}“ ließ sich nicht öffnen.", name=p.name))
             return
         if self.messung is None:
             from .messung import Messung
@@ -3073,7 +3119,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
     def _zur_reaktion(self) -> None:
         if self.messung.speichere() or QtWidgets.QMessageBox.question(
-                self, "Nicht gespeichert", "Die Auswertung konnte nicht gespeichert werden. Trotzdem schließen?"
+                self, t("Nicht gespeichert"), t("Die Auswertung konnte nicht gespeichert werden. Trotzdem schließen?")
         ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.messung.schliesse()
             self.seiten.setCurrentIndex(1)
@@ -3088,7 +3134,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         self._gemeldet |= {(e.id, s.start) for e, s in neu}
         text = "\n".join(f"{s.text} ({kern.uhr(s.soll)}) – {kern.anzeigename(e)}, {e.id}" for e, s in neu)
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, "Zeit abgelaufen", text, parent=self)
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, t("Zeit abgelaufen"), text, parent=self)
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.setWindowModality(Qt.WindowModality.NonModal)
         box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
@@ -3103,7 +3149,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         staende = self.journal.staende(self.e)
         if not staende:
-            self.melde("Zu dieser Reaktion gibt es noch keinen früheren Stand.")
+            self.melde(t("Zu dieser Reaktion gibt es noch keinen früheren Stand."))
             return
         d = StandDialog(self, staende)
         if not d.exec():
@@ -3111,7 +3157,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         try:
             self.e = self.journal.stelle_stand_her(self.e, d.stand)
         except (OSError, ValueError, TypeError) as err:
-            melde(self, f"Zurückholen hat nicht geklappt:\n{err}")
+            melde(self, t("Zurückholen hat nicht geklappt:\n{err}", err=err))
             return
         self._zeige_liste()
         self._zeige()
@@ -3125,42 +3171,42 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _update_da(self, ergebnis, gefragt: bool) -> None:
         if isinstance(ergebnis, update.Update):
             self._update = ergebnis
-            self.update_knopf.setText(f"Auf Version {ergebnis.version} aktualisieren")
+            self.update_knopf.setText(t("Auf Version {version} aktualisieren", version=ergebnis.version))
             self.update_knopf.show()
             if gefragt:
                 self.aktualisiere()
         elif gefragt:
-            text = (f"Version {__version__} ist aktuell." if ergebnis is None
-                    else "Bei GitHub ist keine veröffentlichte Version zu finden." if isinstance(ergebnis, LookupError)
-                    else f"Die Suche nach Updates hat nicht geklappt: {ergebnis}")
+            text = (t("Version {version} ist aktuell.", version=__version__) if ergebnis is None
+                    else t("Bei GitHub ist keine veröffentlichte Version zu finden.") if isinstance(ergebnis, LookupError)
+                    else t("Die Suche nach Updates hat nicht geklappt: {grund}", grund=sprache.i18n.tr(str(ergebnis))))
             QtWidgets.QMessageBox.information(self, "Laborjournal", text)
 
     def aktualisiere(self) -> None:
         u = self._update
         if not self.update_knopf.isEnabled() or QtWidgets.QMessageBox.question(
-                self, "Update", f"Version {u.version} laden und installieren?\n\nDas Programm schließt sich kurz und startet dann neu. "
-                "Deine Reaktionen bleiben unverändert.") != QtWidgets.QMessageBox.StandardButton.Yes:
+                self, t("Update"), t("Version {version} laden und installieren?\n\nDas Programm schließt sich kurz und startet dann neu. "
+                                     "Deine Reaktionen bleiben unverändert.", version=u.version)) != QtWidgets.QMessageBox.StandardButton.Yes:
             return
         self.update_knopf.setEnabled(False)
-        self.update_knopf.setText("Update wird geladen …")
+        self.update_knopf.setText(t("Update wird geladen …"))
         ui.background(self, lambda: update.lade(u), self._installiere)
 
     def _installiere(self, datei) -> None:
         self.update_knopf.setEnabled(True)
-        self.update_knopf.setText(f"Auf Version {self._update.version} aktualisieren")
+        self.update_knopf.setText(t("Auf Version {version} aktualisieren", version=self._update.version))
         if isinstance(datei, Exception):
-            melde(self, f"Das Update ließ sich nicht laden:\n{datei}")
+            melde(self, t("Das Update ließ sich nicht laden:\n{err}", err=sprache.i18n.tr(str(datei))))
             return
         os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # sonst hielte sich das neu gestartete Programm für einen Teil des alten
         if self.close() and not QtCore.QProcess.startDetached(str(datei), ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])[0]:
-            melde(None, f"Der Installer ließ sich nicht starten. Er liegt hier:\n{datei}")
+            melde(None, t("Der Installer ließ sich nicht starten. Er liegt hier:\n{datei}", datei=datei))
 
     # -------------------------------------------------------------- Bericht
     def _zieldatei(self, titel: str, endung: str) -> Path | None:
         name = "".join("_" if c in '<>:"/\\|?*' else c for c in titel.strip())
         start = Path(einstellungen().value("export", "") or Path.home()) / f"{name}.{endung}"
         filter_ = {"docx": "Word (*.docx)", "pdf": "PDF (*.pdf)", "md": "Markdown (*.md)"}[endung]
-        text, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Bericht speichern", str(start), filter_)
+        text, _ = QtWidgets.QFileDialog.getSaveFileName(self, t("Bericht speichern"), str(start), filter_)
         if not text:
             return None
         ziel = Path(text if text.lower().endswith("." + endung) else f"{text}.{endung}")
@@ -3175,31 +3221,34 @@ class Hauptfenster(QtWidgets.QMainWindow):
         reihe = bericht.reihenfolge(j, projekt, _natuerlich) if projekt else [("", self.e)]
         weg = []
         if experimentalteil:
-            weg = [f"{e.id} {kern.anzeigename(e, '')} ({grund})" for _, e in reihe if (grund := bericht.ausgelassen(e))]
+            weg = [f"{e.id} {kern.anzeigename(e, '')} ({t(grund)})" for _, e in reihe if (grund := bericht.ausgelassen(e))]
             reihe = [(u, e) for u, e in reihe if not bericht.ausgelassen(e)]
         if not reihe:
-            QtWidgets.QMessageBox.information(self, "Laborjournal", "Es gibt keine Reaktion für den Bericht."
-                                              + ("\n\nAusgelassen:\n" + "\n".join(weg) if weg else ""))
+            QtWidgets.QMessageBox.information(self, "Laborjournal", t("Es gibt keine Reaktion für den Bericht.")
+                                              + (t("\n\nAusgelassen:\n{liste}", liste="\n".join(weg)) if weg else ""))
             return
         mit_spektren = False
         ohne_bild = bericht.BILDER | EXTERN | {".pdf"}
         if not experimentalteil and any(p.suffix.lower() not in ohne_bild for _, e in reihe for p in j.dateien(e)):
-            frage = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Bericht erstellen", "Bericht erstellen",
+            frage = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, t("Bericht erstellen"), t("Bericht erstellen"),
                                           QtWidgets.QMessageBox.StandardButton.Cancel, self)
-            weiter = frage.addButton("Weiter", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-            haken = QtWidgets.QCheckBox("Spektren als Bild mit in den Bericht")
+            weiter = frage.addButton(t("Weiter"), QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            haken = QtWidgets.QCheckBox(t("Spektren als Bild mit in den Bericht"))
             frage.setCheckBox(haken)
             frage.exec()
             if frage.clickedButton() is not weiter:
                 return
             mit_spektren = haken.isChecked()
-        titel = f"{projekt.name}" if projekt else f"{self.e.id} {kern.anzeigename(self.e, '')}"
-        titel += " Experimentalteil" if experimentalteil else ""
-        if (ziel := self._zieldatei(titel, endung)) is None:
+
+        def dateiname() -> str:
+            titel = f"{projekt.name}" if projekt else f"{self.e.id} {kern.anzeigename(self.e, '')}"
+            return t("{titel} Experimentalteil", titel=titel) if experimentalteil else titel
+
+        if (ziel := self._zieldatei(self._in_berichtssprache(dateiname), endung)) is None:
             return
         hinweise: list[str] = []
-        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
+
+        def erstelle() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 b = [("titel", projekt.name)] if projekt else []
                 vorher = ""
@@ -3219,16 +3268,20 @@ class Hauptfenster(QtWidgets.QMainWindow):
                             ordner.mkdir()
                             bilder = auswertung.spektrenbilder(dateien, e.analysen, ordner, eigene, ohne_bild)
                         b += bericht.bloecke(e, dateien, eigene, bilder, nummern.von(j, e))
-                    hinweise += [f"{e.id}: {h}" for h in eigene]
+                    hinweise.extend(f"{e.id}: {h}" for h in eigene)
                 bericht.schreibe(b, ziel)
+
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self._in_berichtssprache(erstelle)
         except OSError as err:
-            melde(self, f"Der Bericht wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}")
+            melde(self, t("Der Bericht wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}", err=err))
             return
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
-        meldung = (["Ausgelassen:\n" + "\n".join(weg)] if weg else []) + hinweise
+        meldung = ([t("Ausgelassen:\n{liste}", liste="\n".join(weg))] if weg else []) + hinweise
         if meldung:
-            QtWidgets.QMessageBox.information(self, "Bericht gespeichert", "\n\n".join(meldung))
+            QtWidgets.QMessageBox.information(self, t("Bericht gespeichert"), "\n\n".join(meldung))
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
 
     def drucke_zettel(self) -> None:
@@ -3236,14 +3289,14 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if self.e is None or not self.speichere():
             return
         # jedes Mal ein neuer Ordner: eine noch geöffnete Datei ließe sich unter Windows nicht ersetzen
-        ziel = Path(tempfile.mkdtemp(prefix="ansatzzettel-")) / f"Ansatzzettel {self.e.id}.pdf"
+        ziel = Path(tempfile.mkdtemp(prefix="ansatzzettel-")) / self._in_berichtssprache(lambda: t("Ansatzzettel {nr}.pdf", nr=self.e.id))
         try:
-            bericht.schreibe(bericht.ansatzzettel(self.e, nummern.von(self.journal, self.e)), ziel)
+            self._in_berichtssprache(lambda: bericht.schreibe(bericht.ansatzzettel(self.e, nummern.von(self.journal, self.e)), ziel))
         except OSError as err:
-            melde(self, f"Der Ansatzzettel wurde nicht erstellt:\n{err}")
+            melde(self, t("Der Ansatzzettel wurde nicht erstellt:\n{err}", err=err))
             return
         if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel))):
-            melde(self, f"Kein Programm für PDF-Dateien gefunden. Der Zettel liegt hier:\n{ziel}")
+            melde(self, t("Kein Programm für PDF-Dateien gefunden. Der Zettel liegt hier:\n{ziel}", ziel=ziel))
 
     # -------------------------------------------------------------- Backup
     def _backupordner(self) -> Path | None:
@@ -3253,19 +3306,19 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _zeige_backup(self) -> None:
         ziel = self._backupordner()
         if ziel is None:
-            self.backup_status.setText("Kein Backup eingerichtet (Menü → Backup-Ordner).")
+            self.backup_status.setText(t("Kein Backup eingerichtet (Menü → Backup-Ordner)."))
             return
         try:
             letzte = kern.sicherungen(ziel)
         except OSError:
-            self.backup_status.setText(f"Backup-Ordner nicht erreichbar: {ziel}")
+            self.backup_status.setText(t("Backup-Ordner nicht erreichbar: {ziel}", ziel=ziel))
             return
-        self.backup_status.setText(f"Letztes Backup: {datetime.strptime(letzte[0].stem[13:], '%Y%m%d-%H%M%S'):%d.%m.%Y %H:%M}"
-                                   if letzte else "Noch kein Backup.")
+        self.backup_status.setText(t("Letztes Backup: {zeit}", zeit=self._datum(datetime.strptime(letzte[0].stem[13:], '%Y%m%d-%H%M%S')))
+                                   if letzte else t("Noch kein Backup."))
 
     def waehle_backup(self) -> None:
         start = self._backupordner() or os.environ.get("OneDrive") or Path.home()
-        ordner = QtWidgets.QFileDialog.getExistingDirectory(self, "Ordner in OneDrive, Google Drive, Dropbox, Nextcloud … wählen",
+        ordner = QtWidgets.QFileDialog.getExistingDirectory(self, t("Ordner in OneDrive, Google Drive, Dropbox, Nextcloud … wählen"),
                                                             str(start))
         if ordner:
             einstellungen().setValue("backup", ordner)
@@ -3290,37 +3343,37 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if self._backup_laeuft or not self.speichere():
             return
         self._backup_laeuft = True
-        self.backup_status.setText("Backup läuft …")
+        self.backup_status.setText(t("Backup läuft …"))
         quelle, ziel = self.journal.ordner, self._backupordner()
         ui.background(self, lambda: kern.sichere(quelle, ziel), self._backup_fertig)
 
     def _backup_fertig(self, ergebnis) -> None:
         self._backup_laeuft = False
         if isinstance(ergebnis, Exception):
-            self.backup_status.setText(f"Backup fehlgeschlagen: {ergebnis}")
+            self.backup_status.setText(t("Backup fehlgeschlagen: {grund}", grund=ergebnis))
         else:
             self._zeige_backup()
 
     def stelle_her(self) -> None:
-        datei, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Backup wählen", str(self._backupordner() or Path.home()),
+        datei, _ = QtWidgets.QFileDialog.getOpenFileName(self, t("Backup wählen"), str(self._backupordner() or Path.home()),
                                                          "Backup (*.zip)")
         if not datei:
             return
-        ziel = QtWidgets.QFileDialog.getExistingDirectory(self, "Leeren Ordner für das wiederhergestellte Journal wählen",
+        ziel = QtWidgets.QFileDialog.getExistingDirectory(self, t("Leeren Ordner für das wiederhergestellte Journal wählen"),
                                                           str(self.journal.ordner.parent))
         if not ziel:
             return
         try:
             kern.stelle_her(Path(datei), Path(ziel))
         except (OSError, ValueError, kern.zipfile.BadZipFile) as err:
-            melde(self, f"Wiederherstellen hat nicht geklappt:\n{err}")
+            melde(self, t("Wiederherstellen hat nicht geklappt:\n{err}", err=err))
             return
         self.oeffne_journal(Path(ziel))
 
     def closeEvent(self, ev) -> None:
         self.setFocus()  # offene Zelle übernehmen
         if not self.speichere() and QtWidgets.QMessageBox.question(
-                self, "Nicht gespeichert", "Die letzten Änderungen konnten nicht gespeichert werden. Trotzdem beenden?"
+                self, t("Nicht gespeichert"), t("Die letzten Änderungen konnten nicht gespeichert werden. Trotzdem beenden?")
         ) != QtWidgets.QMessageBox.StandardButton.Yes:
             ev.ignore()
             return

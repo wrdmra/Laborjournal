@@ -42,8 +42,8 @@ EN: dict[str, str] = {
     "Name wird gesucht …": "Looking up the name…",
     "PubChem antwortet gerade nicht, neuer Versuch folgt (oder Name eintragen: Doppelklick)":
         "PubChem is not responding, will retry (or double-click to enter a name)",
-    "PubChem und CACTUS kennen dazu keinen Namen, bitte selbst eintragen: Doppelklick":
-        "PubChem and CACTUS have no name for it, please enter one: double-click",
+    "PubChem und CACTUS durchsucht, kein Name gefunden, bitte selbst eintragen: Doppelklick":
+        "Searched PubChem and CACTUS, no name found, please enter one: double-click",
     "Stoffe und Mengen": "Compounds and amounts",
     "Stoffe": "Compounds",
     "Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. Fett steht, was du eingetragen hast, der Rest wird berechnet.":

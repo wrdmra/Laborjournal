@@ -20,7 +20,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, bericht, kern, suche, update, vergleich
+from . import __version__, auswertung, bericht, kern, suche, update, vergleich
 from .kern import Experiment, Journal, Schritt, Stoff
 
 MIME = "application/x-laborjournal-stoff"
@@ -1369,20 +1369,23 @@ class Analytik(QtWidgets.QWidget):
             self.abgelegt.emit(pfade)
 
 
-class Klicksperre(QtCore.QObject):
-    """Verschluckt den zweiten Klick eines Doppelklicks, der sonst einen Knopf der eben geöffneten Seite träfe."""
+class Klicksperre(QtWidgets.QWidget):
+    """Unsichtbare Scheibe über dem Fenster: fängt den zweiten Klick eines Doppelklicks ab, der sonst einen Knopf der eben
+    geöffneten Seite träfe. Kein programmweiter Ereignisfilter: räumt Python darin auf, kann der Empfänger des Ereignisses
+    verschwinden, und das Programm stürzt ab."""
 
-    def eventFilter(self, _, e) -> bool:
-        return (e.type() in (e.Type.MouseButtonPress, e.Type.MouseButtonRelease, e.Type.MouseButtonDblClick)
-                and self.ziel.isVisible())
+    def __init__(self, fenster: QtWidgets.QWidget) -> None:
+        super().__init__(fenster)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.hide()
 
-    def starte(self, ziel: QtWidgets.QWidget) -> None:
-        self.ziel = ziel
-        app = QtWidgets.QApplication.instance()
-        app.installEventFilter(self)
+    def starte(self) -> None:
+        self.setGeometry(self.parentWidget().rect())
+        self.raise_()
+        self.show()
         # die Frist zählt erst, wenn die Seite gezeichnet ist
         QtCore.QTimer.singleShot(0, self, lambda: QtCore.QTimer.singleShot(
-            app.doubleClickInterval(), self, lambda: app.removeEventFilter(self)))
+            QtWidgets.QApplication.doubleClickInterval(), self, self.hide))
 
 
 # ------------------------------------------------------------------ Literatur
@@ -1837,7 +1840,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def _menue(self) -> QtWidgets.QMenu:
         m = QtWidgets.QMenu(self)
         self.braucht_e = [m.addAction("Bericht als Word …", lambda: self.exportiere("docx")),
+                          m.addAction("Bericht als PDF …", lambda: self.exportiere("pdf")),
                           m.addAction("Bericht als Markdown …", lambda: self.exportiere("md")),
+                          m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", experimentalteil=True)),
                           m.addAction("Frühere Stände …", self.zeige_staende)]
         m.addSeparator()
         m.addAction("Backup jetzt erstellen", self.backup)
@@ -2034,7 +2039,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.vergleich.zeige(experimente, [schemabild(e, vergleich.BILD) for e in experimente])
         self.kopftitel.setText(f"Vergleich von {len(experimente)} Ansätzen")
         self.start.setCurrentWidget(self.vergleich)
-        self.klicksperre.starte(self.vergleich)
+        self.klicksperre.starte()
 
     def vergleiche_aehnliche(self, e: Experiment) -> None:
         andere = suche.aehnliche(e, self.journal.experimente.values())
@@ -2084,7 +2089,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.zeige_alle()
         self.liste.setCurrentItem(self._eintrag(e))
         if self.e is e:
-            self.klicksperre.starte(self.seiten.widget(1))  # ein Doppelklick träfe sonst die eben geöffnete Reaktion
+            self.klicksperre.starte()  # ein Doppelklick träfe sonst die eben geöffnete Reaktion
 
     @staticmethod
     def _beschrifte(item, e: Experiment) -> None:
@@ -2208,6 +2213,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.addSeparator()
         m.addAction("Umbenennen …", lambda: self._benenne_um(p))
         m.addAction("Löschen", lambda: self._loesche_projekt(p))
+        m.addSeparator()
+        for text, endung in (("Word", "docx"), ("PDF", "pdf"), ("Markdown", "md")):
+            m.addAction(f"Projektbericht als {text} …", lambda _=False, x=endung: self.exportiere(x, p))
+        m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", p, experimentalteil=True))
         m.exec(self.liste.viewport().mapToGlobal(punkt))
 
     def loesche(self) -> None:
@@ -2516,7 +2525,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         produkt = next((s.smiles for s in self.e.rows if s.role == kern.PRODUKT and s.smiles), "")
         if not self.messung.oeffne(p, self.e.analysen, produkt):
             self.seiten.setCurrentIndex(1)
-        self.klicksperre.starte(self.messung)
+        self.klicksperre.starte()
 
     def _zur_reaktion(self) -> None:
         if self.messung.speichere() or QtWidgets.QMessageBox.question(
@@ -2602,21 +2611,74 @@ class Hauptfenster(QtWidgets.QMainWindow):
             melde(None, f"Der Installer ließ sich nicht starten. Er liegt hier:\n{datei}")
 
     # -------------------------------------------------------------- Bericht
-    def exportiere(self, endung: str) -> None:
-        name = "".join("_" if c in '<>:"/\\|?*' else c for c in f"{self.e.id} {self.e.name}".strip())
+    def exportiere(self, endung: str, projekt: kern.Projekt | None = None, experimentalteil: bool = False) -> None:
+        """Bericht oder Experimentalteil der offenen Reaktion bzw. eines ganzen ``projekt``."""
+        if not self.speichere():
+            return
+        j = self.journal
+        reihe = bericht.reihenfolge(j, projekt, _natuerlich) if projekt else [("", self.e)]
+        weg = []
+        if experimentalteil:
+            weg = [f"{e.id} {e.name} ({grund})" for _, e in reihe if (grund := bericht.ausgelassen(e))]
+            reihe = [(u, e) for u, e in reihe if not bericht.ausgelassen(e)]
+        if not reihe:
+            QtWidgets.QMessageBox.information(self, "Laborjournal", "Es gibt keine Reaktion für den Bericht."
+                                              + ("\n\nAusgelassen:\n" + "\n".join(weg) if weg else ""))
+            return
+        mit_spektren = False
+        ohne_bild = bericht.BILDER | EXTERN | {".pdf"}
+        if not experimentalteil and any(p.suffix.lower() not in ohne_bild for _, e in reihe for p in j.dateien(e)):
+            frage = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Bericht erstellen", "Bericht erstellen",
+                                          QtWidgets.QMessageBox.StandardButton.Cancel, self)
+            weiter = frage.addButton("Weiter", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            haken = QtWidgets.QCheckBox("Spektren als Bild mit in den Bericht")
+            frage.setCheckBox(haken)
+            frage.exec()
+            if frage.clickedButton() is not weiter:
+                return
+            mit_spektren = haken.isChecked()
+        titel = f"{projekt.name}" if projekt else f"{self.e.id} {self.e.name}"
+        titel += " Experimentalteil" if experimentalteil else ""
+        name = "".join("_" if c in '<>:"/\\|?*' else c for c in titel.strip())
         start = Path(einstellungen().value("export", "") or Path.home()) / f"{name}.{endung}"
-        filter_ = {"docx": "Word (*.docx)", "md": "Markdown (*.md)"}[endung]
+        filter_ = {"docx": "Word (*.docx)", "pdf": "PDF (*.pdf)", "md": "Markdown (*.md)"}[endung]
         ziel, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Bericht speichern", str(start), filter_)
         if not ziel:
             return
         ziel = Path(ziel if ziel.lower().endswith("." + endung) else f"{ziel}.{endung}")
+        hinweise: list[str] = []
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            (bericht.schreibe_word if endung == "docx" else bericht.schreibe_markdown)(
-                self.e, self.journal.dateien(self.e), ziel)
+            with tempfile.TemporaryDirectory() as tmp:
+                b = [("titel", projekt.name)] if projekt else []
+                vorher = ""
+                for unter, e in reihe:
+                    dateien, eigene = j.dateien(e), []
+                    if projekt and not experimentalteil and e is not reihe[0][1]:
+                        b.append(("seite",))
+                    if unter != vorher:
+                        b.append(("abschnitt", unter))
+                        vorher = unter
+                    if experimentalteil:
+                        b += bericht.experimentalteil(e, dateien, eigene)
+                    else:
+                        bilder = []
+                        if mit_spektren:
+                            ordner = Path(tmp) / e.id
+                            ordner.mkdir()
+                            bilder = auswertung.spektrenbilder(dateien, e.analysen, ordner, eigene, ohne_bild)
+                        b += bericht.bloecke(e, dateien, eigene, bilder)
+                    hinweise += [f"{e.id}: {h}" for h in eigene]
+                bericht.schreibe(b, ziel)
         except OSError as err:
-            melde(self, f"Der Bericht wurde nicht gespeichert (ist die Datei noch in Word geöffnet?):\n{err}")
+            melde(self, f"Der Bericht wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}")
             return
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
         einstellungen().setValue("export", str(ziel.parent))
+        meldung = (["Ausgelassen:\n" + "\n".join(weg)] if weg else []) + hinweise
+        if meldung:
+            QtWidgets.QMessageBox.information(self, "Bericht gespeichert", "\n\n".join(meldung))
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
 
     # -------------------------------------------------------------- Backup

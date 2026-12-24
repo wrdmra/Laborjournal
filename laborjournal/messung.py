@@ -5,6 +5,7 @@ Die Spektrenansichten sind Bausteine aus dem Peakwerk-Quelltext; ein installiert
 from __future__ import annotations
 
 import functools
+import gc
 import json
 import shutil
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from peakwerk import ordner, session, tabelle, ui
 from peakwerk.app import MODULES, MainWindow, NmrView, sniffed
 from peakwerk.nmr import core
 
+from . import auswertung
 from .bericht import BILDER, lade_bild
 from .kern import NMR_AUSWERTUNG
 
@@ -222,7 +224,7 @@ class Messung(QtWidgets.QWidget):
         methoden = self._methoden(pfad, bool(nmr), datei)
         w = Auswertung(methoden)
         self._setze(w)
-        geladen = False
+        geladen, fehler = False, []
         if datei.exists():
             try:
                 fehler = self._lade(w, datei, experiment)
@@ -251,6 +253,7 @@ class Messung(QtWidgets.QWidget):
         self.datei = w.session_path = datei
         w.statusBar().clearMessage()  # Hinweis auf Knöpfe, die es hier nicht gibt
         w._saved = w._state()  # erst eine Änderung wird gespeichert
+        self.nachtragen = geladen and not fehler and auswertung.fehlt(datei)  # Zeile für den Bericht
         self.uhr.start()
         return True
 
@@ -315,15 +318,17 @@ class Messung(QtWidgets.QWidget):
 
     def speichere(self) -> bool:
         """Peaks, Integrale, Zuordnungen … neben den Messdaten ablegen; die Rohdaten bleiben unverändert."""
-        if self.datei is None or not self.inhalt.changed():
+        if self.datei is None or not (self.inhalt.changed() or self.nachtragen):
             return True
         try:
             self.datei.parent.mkdir(exist_ok=True)
             session.save(self.inhalt, self.datei)
+            auswertung.ablegen(self.inhalt, self.datei)
         except (OSError, ValueError, TypeError) as e:
             self._melde(f"Die Auswertung ist noch nicht gespeichert: {e}")
             return False
         self.inhalt._saved = self.inhalt._state()
+        self.nachtragen = False
         self._melde("")
         return True
 
@@ -337,3 +342,6 @@ class Messung(QtWidgets.QWidget):
             self.inhalt.setParent(None)
             self.inhalt.deleteLater()
             self.inhalt = None
+            # Reste gleich hier wegräumen: täte Python es irgendwann im programmweiten Ereignisfilter des nächsten Spektrums,
+            # könnte der Empfänger des Ereignisses verschwinden (Absturz)
+            QtCore.QTimer.singleShot(0, gc.collect)

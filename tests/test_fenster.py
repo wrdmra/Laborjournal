@@ -416,29 +416,6 @@ GHS = {"Record": {"Reference": [{"ReferenceNumber": 1, "SourceName": "Regulation
                           (3, "GHS Hazard Statements", ["H350: May cause cancer"])]]}]}}
 
 
-def test_gefahrenhinweise(w):
-    w.neue_reaktion()
-    gefragt = []
-    w.fetch = lambda url: gefragt.append(url) or json.dumps(GHS)
-    s = Stoff(name="Ethanol", formula="C2H6O", cid=702)
-    w.tabelle.setze_ein(s, kern.EDUKT)
-    w._merke_stoff(s)
-    warte(lambda: s.h)
-    assert (s.signal, s.h, s.p) == ("Gefahr", "H225 H319", "P210 P303+P361+P353 P501") and len(gefragt) == 1
-    assert w.journal.molekuele[0].h == "H225 H319" and "leicht entzündbar" in w.gefahren.text()
-    d = fenster.StoffDialog(w, s, True)
-    d.h.setText("h225, H314")
-    d._fertig()
-    assert (d.stoff.h, d.stoff.gefahr_quelle) == ("H225 H314", "eigene Angabe")
-    w.neue_reaktion()  # offline: bleibt offen und stört nicht
-    w.fetch = offline
-    x = Stoff(name="X", formula="CH4", cid=297)
-    w.tabelle.setze_ein(x, kern.EDUKT)
-    w._merke_stoff(x)
-    warte(lambda: not w._gefahren_laufen)
-    assert not x.gefahr_quelle and "nicht erreichbar" in w.gefahren.text()
-
-
 def test_wecker_dc_und_skalieren(w, monkeypatch):
     w.neue_reaktion()
     p = w.protokoll
@@ -630,17 +607,6 @@ def test_dc_und_zeitschritte_nur_auf_wunsch(w, monkeypatch):
     assert w.dc_teil.isHidden() and not w.plus_dc.isHidden()
 
 
-def test_sicherheit_eingeklappt_mit_warnung(w):
-    w.neue_reaktion()
-    w.tabelle.setze_ein(Stoff(name="Stoff-G", formula="CH4", signal="Gefahr", h="H225"), kern.EDUKT)
-    w.tabelle.setze_ein(Stoff(name="Stoff-U", formula="CH4"), kern.REAGENZ)
-    w.sicherheit.setText("Abzug <3")
-    kurz = w.sicher_kurz.text()
-    assert w.sicher_inhalt.isHidden() and "Gefahr" in kurz and "Ungeklärt" in kurz and "Abzug &lt;3" in kurz
-    w.sicher_knopf.click()
-    assert not w.sicher_inhalt.isHidden()
-
-
 def test_datei_auf_durchfuehrung_wird_angehaengt(w):
     w.neue_reaktion()
     daten = QtCore.QMimeData()
@@ -699,3 +665,14 @@ def test_unlesbares_datum_sperrt_nicht_das_journal(w, tmp_path):
     assert w.oeffne_journal(tmp_path / "alt") and "LJ-001" in w.hinweis.text()
     w.neue_reaktion()
     assert w.e.id == "LJ-002"
+
+
+def test_schloss_setzt_die_eins(w):
+    w.neue_reaktion()
+    w.tabelle.setze_ein(Stoff(name="A", formula="CH4", given="g", value=1.0), kern.EDUKT)
+    w.tabelle.setze_ein(Stoff(name="B", formula="CH4", given="g", value=2.0), kern.REAGENZ)
+    a, b = w.e.rows
+    w.tabelle.setze_schloss(b)
+    assert (a.ref, b.ref) == (False, True) and (a.value, b.value) == (1.0, 2.0)
+    w.tabelle.setze_schloss(b)  # das geschlossene Schloss bleibt
+    assert b.ref

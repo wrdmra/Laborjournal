@@ -1,0 +1,4 @@
+[submodule "vendor/peakwerk"]
+	path = vendor/peakwerk
+	url = https://github.com/wrdmra/Peakwerk
+	shallow = true

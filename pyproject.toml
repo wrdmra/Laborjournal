@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "laborjournal"
+dynamic = ["version"]
+description = "Elektronisches Laborjournal für die Chemie (Windows)"
+requires-python = ">=3.12"
+dependencies = ["peakwerk"]  # aus vendor/peakwerk, siehe README
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "pyinstaller>=6"]
+
+[tool.setuptools]
+packages = ["laborjournal"]
+package-data = {laborjournal = ["icon.png"]}
+
+[tool.setuptools.dynamic]
+version = {attr = "laborjournal.__version__"}
+
+[tool.pytest.ini_options]
+pythonpath = [".", "vendor/peakwerk"]
+testpaths = ["tests"]

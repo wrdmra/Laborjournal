@@ -37,6 +37,7 @@ einem Release starten. Weitere Programme sind nicht nötig.
 10. **Sicherheit:** Zu Stoffen mit PubChem-Nummer holt das Programm Signalwort, H- und P-Sätze (gesendet wird nur die
     Nummer) und zeigt die H-Sätze auf Deutsch. Ohne Einstufung steht „Ungeklärt“; dann die H-Sätze aus dem Sicherheitsdatenblatt
     per Doppelklick auf den Stoffnamen eintragen, sie werden für das nächste Mal gemerkt.
+    Im Bericht steht davon nichts.
 11. **Wecker nach …** beim Timer: `30 min` oder `1,5 h`. Das Programm meldet sich, solange es offen ist.
 12. **DC eintragen:** Laufmittel, Detektion, Rf-Werte, Ergebnis. Fotos in die Analytik ziehen oder mit **Bild einfügen** aus der
     Zwischenablage holen; sie erscheinen klein auf der Seite und im Bericht.

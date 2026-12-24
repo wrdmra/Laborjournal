@@ -11,10 +11,6 @@ KEINE = "PubChem ohne Einstufung"
 _H = r"(?:EUH|H)\d{3}[A-Za-z]*"
 _P = r"P\d{3}"
 
-PIKTOGRAMME = {"GHS01": "Explodierende Bombe", "GHS02": "Flamme", "GHS03": "Flamme über Kreis", "GHS04": "Gasflasche",
-               "GHS05": "Ätzwirkung", "GHS06": "Totenkopf", "GHS07": "Ausrufezeichen", "GHS08": "Gesundheitsgefahr",
-               "GHS09": "Umwelt"}
-
 H_SAETZE = {
     "H200": "Instabil, explosiv.",
     "H201": "Explosiv, Gefahr der Massenexplosion.",

@@ -6,15 +6,15 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
-from peakwerk import ansatz, style, ui
+from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
-from peakwerk.lookup import fetch_text
 from peakwerk.mol import core as mol
 
 from . import bericht, kern
@@ -43,6 +43,18 @@ EXTERN = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".doc", ".do
 
 def einstellungen() -> QtCore.QSettings:
     return QtCore.QSettings(QtCore.QSettings.defaultFormat(), QtCore.QSettings.Scope.UserScope, "laborjournal", "laborjournal")
+
+
+def fetch_text(url: str) -> str:
+    """Abruf im Hintergrund; PubChem meldet öfter kurz „ServerBusy“ (503), dann nach 1, 3 und 6 s noch einmal."""
+    for pause in (1, 3, 6):
+        try:
+            return lookup.fetch_text(url)
+        except ConnectionError as e:
+            if str(e) != "HTTP 503":
+                raise
+        time.sleep(pause)
+    return lookup.fetch_text(url)
 
 
 def melde(parent, fehler) -> None:
@@ -376,8 +388,9 @@ class Molekuele(QtWidgets.QWidget):
             self.status.setText(str(treffer))
             return
         if isinstance(treffer, Exception) or not treffer:
-            grund = "PubChem ist nicht erreichbar." if isinstance(treffer, Exception) else f"„{text}“ nicht gefunden."
-            self.status.setText(f"{grund} Bitte die Daten von Hand eintragen.")
+            grund = ("PubChem ist gerade überlastet, später noch einmal versuchen." if "503" in str(treffer)
+                     else "PubChem ist nicht erreichbar.") if isinstance(treffer, Exception) else f"„{text}“ nicht gefunden."
+            self.status.setText(f"{grund} Sonst die Daten von Hand eintragen.")
             self._dialog(Stoff(name=text if art == "name" else "", cas=text if art == "cas" else ""))
             return
         m = treffer[0]

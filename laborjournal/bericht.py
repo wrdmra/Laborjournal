@@ -1,4 +1,4 @@
-"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Zeitschritte, DC, Durchführung, Analytik mit Fotos."""
+"""Bericht zu einer Reaktion als Word- oder Markdown-Datei: Name, Schema, Einsatzmengen, Zeitschritte, DC, Aufreinigung, Durchführung, Analytik mit Fotos."""
 
 from __future__ import annotations
 
@@ -59,6 +59,8 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
         b += [("kopf", "Eingesetzte Stoffe"),
               ("tabelle", [["Rolle", "Stoff", "M / (g/mol)", "Masse", "Volumen", "n", "Äq."], *einsatz],
                (14, 34, 11, 10, 10, 11, 10))]
+    if c := kern.konzentration(e.rows):
+        b += [("text", f"Konzentration: {c[0]} ({c[1]})")]
     produkte = [[name(r), molmasse(o.m), masse(o.theo_mass), masse(o.mass), mmol(o.n),
                  "" if o.yield_pct is None else f"{o.yield_pct:.0f} %"] for r, o in paare if r.role == kern.PRODUKT]
     if produkte:
@@ -75,6 +77,9 @@ def bloecke(e: kern.Experiment, dateien: list[Path]) -> list[tuple]:
         b += [("kopf", "Dünnschichtchromatographie"),
               ("tabelle", [["Zeitpunkt", "Laufmittel", "Detektion", "Rf-Werte", "Ergebnis"],
                            *([zeitpunkt(d.zeit), d.laufmittel, d.detektion, d.rf, d.ergebnis] for d in e.dc)], (17, 23, 14, 20, 26))]
+    if e.aufreinigungen:
+        b += [("kopf", "Aufreinigung"),
+              ("tabelle", [["Art", "Angaben", "Bemerkung"], *([a.art, a.angaben(), a.bemerkung] for a in e.aufreinigungen)], (24, 44, 32))]
     if e.text.strip():
         b += [("kopf", "Durchführung"), ("text", e.text.strip())]
     if dateien:

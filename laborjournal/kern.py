@@ -1,6 +1,6 @@
 """Datenmodell und Ablage des Journals (ohne Oberfläche). Gerechnet wird mit ``peakwerk.ansatz``.
 
-Ablage: ``<Journal>/molekuele.json``, ``<Journal>/projekte.json`` (Ordnerbaum), ``<Journal>/Experimente/LJ-001/reaktion.json`` und daneben ``Daten/`` mit den
+Ablage: ``<Journal>/molekuele.json``, ``<Journal>/projekte.json`` (Ordnerbaum), ``<Journal>/bausteine.json``, ``<Journal>/Experimente/LJ-001/reaktion.json`` und daneben ``Daten/`` mit den
 Messdateien, ``Auswertung/`` mit Peaks, Integralen usw. und ``Verlauf/`` mit früheren Ständen. Gelöschtes wandert nach ``<Journal>/Papierkorb``."""
 
 from __future__ import annotations
@@ -148,6 +148,21 @@ def rechne(rows: list[Stoff]) -> ansatz.Result:
     return ansatz.calculate(rows, next((i for i, r in enumerate(rows) if r.ref), None))
 
 
+def konzentration(rows: list[Stoff]) -> tuple[str, str] | None:
+    """Konzentration des Ansatzes („0,50 mol/L“) und die Rechnung dazu: Stoffmenge des Bezugs durch die Volumen der Lösungsmittel
+    und der Lösungen (deren Lösungsmittel ist mit im Kolben). Reine flüssige Stoffe zählen nicht. ``None``, solange der Bezug
+    keine Menge hat oder ein Volumen fehlt, denn dann käme eine zu hohe Zahl heraus."""
+    res = rechne(rows)
+    teile = [(r, o.volume) for r, o in zip(rows, res.rows) if r.role != PRODUKT and (r.role == LOESUNGSMITTEL or r.conc is not None)]
+    if not res.n_ref or any(v is None for _, v in teile) or not (gesamt := sum(v for _, v in teile)):
+        return None
+    wert = f"{ansatz.sig(res.n_ref / gesamt, 2, True)} mol/L"  # mmol durch mL
+    name = ansatz.label(next(r for r in rows if r.ref))
+    summe = " + ".join(f"{ansatz.label(r)}{f' ({loesung(r)})' if r.conc is not None else ''} {ansatz.volume_text(v, True)}"
+                       for r, v in teile)
+    return wert, f"{ansatz.sig(res.n_ref, 3, True)} mmol {name} (1 Äq.) in {ansatz.volume_text(gesamt, True)}: {summe}"
+
+
 def setze_bezug(rows: list[Stoff], neu: Stoff | None) -> None:
     """Bezug wechseln, ohne eine Menge zu ändern: der neue Bezug bekommt seine Stoffmenge als Vorgabe, die
     Äquivalente der übrigen Zeilen werden umgerechnet."""
@@ -264,6 +279,56 @@ class DC:
     ergebnis: str = ""
 
 
+# Art → zugehörige Angaben (Feld, Beschriftung); eine Bemerkung gibt es bei jeder Art
+AUFREINIGUNGEN = {
+    "Säulenchromatographie": (("kieselgel", "Kieselgel"), ("loesungsmittel", "Laufmittel")),
+    "Umkristallisation": (("loesungsmittel", "Lösungsmittel"), ("temperatur", "Temperatur")),
+    "Destillation": (("temperatur", "Siedepunkt"), ("druck", "Druck")),
+    "Extraktion": (("loesungsmittel", "Lösungsmittel"), ("anzahl", "Wie oft"), ("volumen", "Volumen")),
+    "Filtration": (),
+    "Sublimation": (),
+    "Sonstige": (),
+}
+
+
+@dataclass
+class Aufreinigung:
+    """Angaben als freier Text; die zu einer anderen Art gehörenden bleiben beim Wechsel erhalten."""
+    art: str = next(iter(AUFREINIGUNGEN))
+    kieselgel: str = ""
+    loesungsmittel: str = ""  # auch Laufmittel
+    temperatur: str = ""  # auch Siedepunkt
+    druck: str = ""
+    anzahl: str = ""
+    volumen: str = ""
+    bemerkung: str = ""
+
+    def angaben(self) -> str:
+        return "; ".join(f"{titel}: {wert}" for feld, titel in AUFREINIGUNGEN.get(self.art, ()) if (wert := getattr(self, feld)))
+
+
+@dataclass
+class Baustein:
+    """Textbaustein für die Durchführung; „…“ markiert, was noch einzutragen ist."""
+    name: str = ""
+    text: str = ""
+
+
+# gelten, bis im Journal zum ersten Mal ein Baustein gespeichert, umbenannt oder gelöscht wird
+BAUSTEINE = (
+    Baustein("Vorlegen unter Schutzgas",
+             "Im ausgeheizten Kolben wurde … unter …-Atmosphäre in trockenem … (… mL) vorgelegt."),
+    Baustein("Zutropfen unter Eiskühlung", "Unter Eiskühlung (0 °C) wurde … über … min zugetropft."),
+    Baustein("Rühren", "Die Reaktionsmischung wurde … h bei … gerührt."),
+    Baustein("Quenchen mit NH₄Cl", "Die Reaktion wurde vorsichtig durch Zugabe von ges. wässriger NH₄Cl-Lösung (… mL) beendet."),
+    Baustein("Extrahieren", "Die Phasen wurden getrennt und die wässrige Phase …-mal mit … (je … mL) extrahiert."),
+    Baustein("Trocknen und Einengen", "Die vereinigten organischen Phasen wurden über Na₂SO₄ getrocknet, filtriert und "
+                                      "unter vermindertem Druck eingeengt."),
+    Baustein("Säule", "Das Rohprodukt wurde säulenchromatographisch an Kieselgel (Laufmittel …) gereinigt."),
+    Baustein("Absaugen und Trocknen", "Der Feststoff wurde abfiltriert, mit … gewaschen und im Vakuum getrocknet."),
+)
+
+
 @dataclass
 class Projekt:
     """Ordner in der Seitenleiste; ``eltern`` leer = oberste Ebene."""
@@ -346,6 +411,7 @@ class Experiment:
     literatur: list[Literatur] = field(default_factory=list)
     dc: list[DC] = field(default_factory=list)
     sicherheit: str = ""  # nicht mehr angezeigt; bleibt, damit alte Einträge nicht verloren gehen
+    aufreinigungen: list[Aufreinigung] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Experiment":
@@ -354,6 +420,7 @@ class Experiment:
         e.schritte = [Schritt(**_bekannt(Schritt, s)) for s in e.schritte]
         e.literatur = [Literatur(**_bekannt(Literatur, x)) for x in e.literatur]
         e.dc = [DC(**_bekannt(DC, x)) for x in e.dc]
+        e.aufreinigungen = [Aufreinigung(**_bekannt(Aufreinigung, x)) for x in e.aufreinigungen]
         return e
 
     def schema(self) -> str:
@@ -387,6 +454,8 @@ class Journal:
         self._beschaedigt: set[str] = set()
         self.molekuele: list[Stoff] = self._lies("molekuele.json", Stoff.from_dict)
         self.projekte: list[Projekt] = self._lies("projekte.json", lambda d: Projekt(**_bekannt(Projekt, d)))
+        self.bausteine: list[Baustein] = (self._lies("bausteine.json", lambda d: Baustein(**_bekannt(Baustein, d)))
+                                          if (self.ordner / "bausteine.json").exists() else list(BAUSTEINE))
 
     @property
     def _basis(self) -> Path:
@@ -442,7 +511,7 @@ class Journal:
 
     def dupliziere(self, e: Experiment, projekt: str, alles: bool) -> Experiment:
         """Neue Reaktion aus einer vorhandenen: Stoffe und Bedingungen, mit ``alles`` auch Einwaagen, Protokollschritte,
-        Durchführung und Literatur. Ausbeute, Zeiten und Messdaten gehören zum alten Ansatz und kommen nie mit."""
+        Aufreinigung, Durchführung und Literatur. Ausbeute, Zeiten und Messdaten gehören zum alten Ansatz und kommen nie mit."""
         rows = [replace(r) if alles and r.role != PRODUKT else replace(r, given="", value=None) for r in e.rows]
         for r in rows:
             if r.role == PRODUKT:
@@ -450,6 +519,7 @@ class Journal:
             if r.role == EDUKT and not r.ref and r.value is None:
                 r.given, r.value = "eq", 1.0
         weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur, soll=s.soll) for s in e.schritte],
+                        aufreinigungen=[replace(x) for x in e.aufreinigungen],
                         literatur=[replace(x) for x in e.literatur]) if alles else {}
         return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, sicherheit=e.sicherheit, **weiteres)
 
@@ -502,6 +572,10 @@ class Journal:
 
     def speichere_molekuele(self) -> None:
         self._schreibe("molekuele.json", self.molekuele)
+
+    def speichere_bausteine(self, neu: list[Baustein]) -> None:
+        self._schreibe("bausteine.json", neu)
+        self.bausteine = neu  # erst nach dem Schreiben: die Anzeige zeigt nur, was gespeichert ist
 
     def loesche(self, e: Experiment) -> None:
         (self.ordner / "Papierkorb").mkdir(exist_ok=True)

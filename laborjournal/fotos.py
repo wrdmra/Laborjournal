@@ -13,7 +13,8 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 from peakwerk import ui
 
-from . import bericht
+from . import bericht, sprache
+from .sprache import t
 
 HEIC = {".heic", ".heif"}  # Standard beim iPhone; Qt kann sie nicht lesen
 NEU = 24 * 3600  # Sekunden: so lange gilt ein Foto als neu
@@ -67,15 +68,23 @@ def suche(ordner: Path, journal: Path) -> Fund:
     return f
 
 
+def zeittext(zeit: float) -> str:
+    """„24.12.2026 20:39“, im Englischen „24 Dec 2026, 20:39“."""
+    d = datetime.fromtimestamp(zeit)
+    if sprache.deutsch():
+        return f"{d:%d.%m.%Y %H:%M}"
+    return f"{d.day} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[d.month - 1]} {d:%Y, %H:%M}"
+
+
 class FotoDialog(QtWidgets.QDialog):
     KLEIN = QtCore.QSize(170, 128)
 
     def __init__(self, parent, fund: Fund, ordner: Path) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Handyfotos übernehmen")
+        self.setWindowTitle(t("Handyfotos übernehmen"))
         self.fotos = fund.fotos[:HOECHSTENS]
         self.zu = self.anderer_ordner = False
-        self.finished.connect(lambda _: setattr(self, "zu", True))
+        self.finished.connect(lambda _: setattr(self, "zu", True))  # de
         self.liste = QtWidgets.QListWidget(objectName="bilder", viewMode=QtWidgets.QListView.ViewMode.IconMode, iconSize=self.KLEIN,
                                            gridSize=self.KLEIN + QtCore.QSize(20, 52), movement=QtWidgets.QListView.Movement.Static,
                                            resizeMode=QtWidgets.QListView.ResizeMode.Adjust,
@@ -83,28 +92,28 @@ class FotoDialog(QtWidgets.QDialog):
         leer = QtGui.QPixmap(self.KLEIN)
         leer.fill(QtGui.QColor("#ebe9e4"))
         for f in self.fotos:
-            text = f"{datetime.fromtimestamp(f.zeit):%d.%m.%Y %H:%M}" + ("\nschon im Journal" if f.im_journal else "")
+            text = zeittext(f.zeit) + (t("\nschon im Journal") if f.im_journal else "")
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(leer), text, self.liste)
             item.setToolTip(f.pfad.name)
         self.liste.itemSelectionChanged.connect(self._gewaehlt)
         self.knopf = ui.button("", self.accept, primary=True)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(ui.muted(f"Ordner: {ordner}\nAnklicken, was zu dieser Reaktion gehört. Die Fotos werden kopiert, die Originale bleiben."))
+        lay.addWidget(ui.muted(t("Ordner: {ordner}\nAnklicken, was zu dieser Reaktion gehört. Die Fotos werden kopiert, die Originale bleiben.", ordner=ordner)))
         if not self.fotos:
-            lay.addWidget(QtWidgets.QLabel("In diesem Ordner sind noch keine Fotos.", objectName="dropTitle"))
+            lay.addWidget(QtWidgets.QLabel(t("In diesem Ordner sind noch keine Fotos."), objectName="dropTitle"))
         if fund.heic:
-            lay.addWidget(QtWidgets.QLabel(
-                f"{fund.heic} neue{'s Foto liegt' if fund.heic == 1 else ' Fotos liegen'} im iPhone-Format HEIC vor, das sich hier nicht anzeigen lässt. "
-                "Am iPhone unter Einstellungen → Kamera → Formate „Maximale Kompatibilität“ wählen, dann kommen neue Fotos als JPG.",
-                objectName="notice", wordWrap=True))
+            anzahl = (t("{n} neues Foto liegt im iPhone-Format HEIC vor, das sich hier nicht anzeigen lässt.", n=fund.heic) if fund.heic == 1
+                      else t("{n} neue Fotos liegen im iPhone-Format HEIC vor, das sich hier nicht anzeigen lässt.", n=fund.heic))
+            rat = t("Am iPhone unter Einstellungen → Kamera → Formate „Maximale Kompatibilität“ wählen, dann kommen neue Fotos als JPG.")
+            lay.addWidget(QtWidgets.QLabel(f"{anzahl} {rat}", objectName="notice", wordWrap=True))
         lay.addWidget(self.liste, 1)
         if len(fund.fotos) > HOECHSTENS:
-            lay.addWidget(ui.muted(f"Gezeigt sind die neuesten {HOECHSTENS} von {len(fund.fotos)} Fotos."))
+            lay.addWidget(ui.muted(t("Gezeigt sind die neuesten {n} von {alle} Fotos.", n=HOECHSTENS, alle=len(fund.fotos))))
         unten = QtWidgets.QHBoxLayout()
-        unten.addWidget(ui.button("Anderer Ordner …", self._anderer))
+        unten.addWidget(ui.button(t("Anderer Ordner …"), self._anderer))
         unten.addStretch(1)
         unten.addWidget(self.knopf)
-        unten.addWidget(ui.button("Abbrechen", self.reject))
+        unten.addWidget(ui.button(t("Abbrechen"), self.reject))
         lay.addLayout(unten)
         self.resize(830, 600)
         self._gewaehlt()
@@ -128,7 +137,7 @@ class FotoDialog(QtWidgets.QDialog):
 
     def _gewaehlt(self) -> None:
         n = len(self.liste.selectedItems())
-        self.knopf.setText(f"{n} {'Foto' if n == 1 else 'Fotos'} übernehmen" if n else "Übernehmen")
+        self.knopf.setText(t("Übernehmen") if not n else t("1 Foto übernehmen") if n == 1 else t("{n} Fotos übernehmen", n=n))
         self.knopf.setEnabled(n > 0)
 
     def _anderer(self) -> None:

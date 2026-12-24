@@ -11,8 +11,16 @@ from functools import lru_cache
 from peakwerk.elemente import SYMBOLS
 from peakwerk.ms.core import parse_formula
 
-from . import kern, suche
+from . import kern, sprache, suche
+from .englisch.stoffe import NAMEN
 from .kern import Experiment, Stoff
+from .sprache import merke, t
+
+# Rolle → (Auswahl im Filter, Zusatz im Filterhinweis)
+ROLLEN = {kern.EDUKT: (merke("als Edukt"), merke("(Edukt)")), kern.REAGENZ: (merke("als Reagenz"), merke("(Reagenz)")),
+          kern.KATALYSATOR: (merke("als Katalysator"), merke("(Katalysator)")),
+          kern.LOESUNGSMITTEL: (merke("als Lösungsmittel"), merke("(Lösungsmittel)")),
+          kern.PRODUKT: (merke("als Produkt"), merke("(Produkt)"))}
 
 
 @dataclass
@@ -34,38 +42,38 @@ class Kriterien:
 
 def lies_zahl(text: str) -> float | None:
     """„70“, „70,5 %“, „-78 °C“ → Zahl; leer = ``None``."""
-    t = text.strip().replace("−", "-").removesuffix("%").removesuffix("°C").strip()
-    if not t:
+    zahl = text.strip().replace("−", "-").removesuffix("%").removesuffix("°C").strip()
+    if not zahl:
         return None
-    if not re.fullmatch(r"[+-]?(\d+([.,]\d*)?|[.,]\d+)", t):
-        raise ValueError(f"„{text.strip()}“ ist keine Zahl.")
-    return float(t.replace(",", "."))
+    if not re.fullmatch(r"[+-]?(\d+([.,]\d*)?|[.,]\d+)", zahl):
+        raise ValueError(t("„{wort}“ ist keine Zahl.", wort=text.strip()))
+    return float(zahl.replace(",", "."))
 
 
 def lies_datum(text: str) -> date | None:
-    t = text.strip()
-    if not t:
+    wort = text.strip()
+    if not wort:
         return None
-    for muster in ("%d.%m.%Y", "%d.%m.%y"):
+    for muster in ("%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d"):
         try:
-            return datetime.strptime(t, muster).date()
+            return datetime.strptime(wort, muster).date()
         except ValueError:
             pass
-    raise ValueError(f"„{t}“ ist kein Datum (TT.MM.JJJJ).")
+    raise ValueError(t("„{wort}“ ist kein Datum (TT.MM.JJJJ).", wort=wort))
 
 
 def lies_element(text: str) -> str:
-    t = text.strip().capitalize()
-    if t and t not in SYMBOLS:
-        raise ValueError(f"„{text.strip()}“ ist kein Elementsymbol (z. B. Pd, B, F).")
-    return t
+    zeichen = text.strip().capitalize()
+    if zeichen and zeichen not in SYMBOLS:
+        raise ValueError(t("„{wort}“ ist kein Elementsymbol (z. B. Pd, B, F).", wort=text.strip()))
+    return zeichen
 
 
 # ------------------------------------------------------------------ Temperatur aus Freitext
-_TEMP = re.compile(r"(?P<rt>\b(?:RT\b|r\.\s?t\.|Raumtemp(?:eratur|\.)?))"
+_TEMP = re.compile(r"(?P<rt>\b(?:RT\b|r\.\s?t\.|Raumtemp(?:eratur|\.)?|room\s+temp(?:erature|\.)?))"  # de
                    r"|(?<![\w.,])(?P<zahl>[+-]?\d+(?:[.,]\d+)?)(?P<einheit>\s*(?:°\s*C?|C\b))?", re.IGNORECASE)
 _BIS = r"\s*(?:-|–|—|bis|to|…|\.\.\.?)\s*"
-_DANN = r"\s*(?:→|⇒|->|=>|auf)\s*"
+_DANN = r"\s*(?:→|⇒|->|=>|auf)\s*"  # de
 
 
 @lru_cache(maxsize=None)
@@ -131,14 +139,16 @@ def _stoffpruefung(frage: str) -> Callable[[Stoff], bool]:
     alles andere als Teil des Namens, als CAS-Nummer oder Summenformel. Die zweite Prüfung gilt dem Lösungsmittel einer Lösung."""
     q = frage.strip().casefold()
     for v in kern.VORAUSWAHL:
-        namen = {n.strip().casefold() for n in (v.name, *kern.WEITERE_NAMEN[v.smiles or v.name].split(",")) if n.strip()}
+        namen = {n.strip().casefold() for n in (v.name, NAMEN.get(v.name, ""), *kern.WEITERE_NAMEN[v.smiles or v.name].split(","))
+                 if n.strip()}
         if q in namen:
             kanon = suche._kanon(v.smiles, False)
             return lambda s: (s.name.strip().casefold() in namen or bool(v.cas) and s.cas == v.cas
                               or bool(kanon) and suche._kanon(s.smiles, False) == kanon or s.solvent.strip().casefold() in namen)
     formel = _zaehle(frage.strip())
-    return lambda s: (q in s.name.casefold() or q == s.cas or q == s.formula.replace(" ", "").casefold() or q in s.solvent.casefold()
-                      or formel is not None and _zaehle(s.formula) == formel)
+    # auch der englische Name, unabhängig von der Programmsprache
+    return lambda s: (any(q in n.casefold() for x in (s.name, s.solvent) for n in (x, NAMEN.get(x.strip(), "")))
+                      or q == s.cas or q == s.formula.replace(" ", "").casefold() or formel is not None and _zaehle(s.formula) == formel)
 
 
 # ------------------------------------------------------------------ Prüfen
@@ -172,30 +182,43 @@ def pruefung(k: Kriterien) -> Callable[[Experiment], bool]:
         tests.append(lambda e: any(s.role == kern.PRODUKT and s.value is not None for s in e.rows) and any(
             s.role == kern.PRODUKT and o.yield_pct is not None and _im_bereich(round(o.yield_pct), k.ausbeute_von, k.ausbeute_bis)
             for s, o in zip(e.rows, kern.rechne(e.rows).rows)))
-    return lambda e: all(t(e) for t in tests)
+    return lambda e: all(test(e) for test in tests)
 
 
 # ------------------------------------------------------------------ in Worten
 def zahltext(wert: float | None) -> str:
-    return "" if wert is None else f"{wert:g}".replace(".", ",")
+    return "" if wert is None else sprache.komma(f"{wert:g}")
 
 
 def _bereich(was: str, von: str, bis: str, einheit: str = "") -> str:
+    werte = dict(was=was, von=von, bis=bis, einheit=einheit)
     if von and bis:
-        return f"{was} {von} bis {bis}{einheit}"
-    return f"{was} ab {von}{einheit}" if von else f"{was} bis {bis}{einheit}"
+        return t("{was} {von} bis {bis}{einheit}", **werte)
+    return t("{was} ab {von}{einheit}", **werte) if von else t("{was} bis {bis}{einheit}", **werte)
+
+
+def datumtext(d: date | None) -> str:
+    """Für den Filterhinweis: „24.12.2026“, im Englischen „24 Dec 2026“."""
+    if d is None:
+        return ""
+    if sprache.deutsch():
+        return f"{d:%d.%m.%Y}"
+    return f"{d.day} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[d.month - 1]} {d.year}"
 
 
 def worte(k: Kriterien) -> list[str]:
     """Je gesetztem Kriterium ein Stück Text für den Filterhinweis."""
     out = []
-    for was, von, bis, einheit in (("Ausbeute", k.ausbeute_von, k.ausbeute_bis, "\u00a0%"), ("NMR-Umsatz", k.umsatz_von, k.umsatz_bis, "\u00a0%"),
-                                   ("Temperatur", k.temp_von, k.temp_bis, "\u00a0°C")):
+    prozent = t("\u00a0%")
+    for was, von, bis, einheit in ((t("Ausbeute"), k.ausbeute_von, k.ausbeute_bis, prozent),
+                                   (t("NMR-Umsatz"), k.umsatz_von, k.umsatz_bis, prozent),
+                                   (t("Temperatur"), k.temp_von, k.temp_bis, "\u00a0°C")):
         if von is not None or bis is not None:
             out.append(_bereich(was, zahltext(von), zahltext(bis), einheit))
-    for was, wert, rolle in (("Stoff", k.stoff.strip(), k.stoff_rolle), ("Element", k.element, k.element_rolle)):
+    for was, wert, rolle in ((t("Stoff"), k.stoff.strip(), k.stoff_rolle), (t("Element"), k.element, k.element_rolle)):
         if wert:
-            out.append(f"{was} „{wert}“ ({rolle})" if rolle else f"{was} „{wert}“")
+            text = t("{was} „{wert}“", was=was, wert=wert)
+            out.append(f"{text} {t(ROLLEN[rolle][1])}" if rolle else text)
     if k.datum_von or k.datum_bis:
-        out.append(_bereich("angelegt", *(f"{d:%d.%m.%Y}" if d else "" for d in (k.datum_von, k.datum_bis))))
+        out.append(_bereich(t("angelegt"), datumtext(k.datum_von), datumtext(k.datum_bis)))
     return out

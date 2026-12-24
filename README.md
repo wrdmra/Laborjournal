@@ -23,7 +23,8 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Schon verwendete Stoffe stehen darunter zur Auswahl, auch Lösungen mit ihrer Konzentration.
    Bei **+ Lösungsmittel** steht dort stattdessen eine Vorauswahl der üblichen Lösungsmittel mit Dichte, die schon benutzten oben.
    Fehlt der Name, etwa nach dem Zeichnen, wird er von selbst bei PubChem geholt (gesendet wird nur der InChIKey, bei
-   anorganischen Stoffen die Formel). Kennt PubChem den Stoff nicht, bleibt die Summenformel stehen, bis ein Name eingetragen ist.
+   anorganischen Stoffen die Formel). Wie weit die Suche ist, steht beim Stoff: Ist PubChem überlastet,
+   versucht es das Programm jede Minute wieder; kennt PubChem den Stoff nicht, bleibt die Summenformel stehen, bis du einen Namen einträgst.
 3. Zeilen lassen sich zwischen den Gruppen ziehen. Das Schema entsteht von selbst.
 4. Mengenfeld anklicken und eintragen, was zugegeben wurde: `1,2 g`, `250 µL`, `5 mmol`, `1,1` (Äq.) oder `5 mol-%`. Die eigene Eingabe steht
    fett, der Rest wird berechnet. Eine Zahl ohne Einheit behält
@@ -43,7 +44,9 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Text lässt sich als eigener Baustein speichern, Bausteine umbenennen und löschen (Datei `bausteine.json` im Journal).
    **+ DC**, **+ Zeitschritt** und **+ Aufreinigung** darunter blenden die Abschnitte erst bei Bedarf ein; mit Einträgen sind sie
    immer sichtbar. Zeitschritt: aus der Liste wählen (Rühren, Refluxieren …) oder eintippen, Temperatur dazu, **Timer starten**,
-   später **Stopp**. Zeiten lassen sich nachträglich ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem
+   später **Stopp**. Bleiben **Temperatur** und **Zeit** oben leer, kommen sie aus den Schritten (grau, z. B. „−78 °C → 0 °C“
+   und die Summe der beendeten Schritte; Entgasen, Kristallisieren, Destillieren und Trocknen zählen nicht) und stehen auch am
+   Reaktionspfeil. Eigene Eingaben gehen vor. Zeiten lassen sich nachträglich ändern, mehrere Timer laufen gleichzeitig und auch bei geschlossenem
    Programm weiter. Aufreinigung: Art wählen (Säulenchromatographie, Umkristallisation, Destillation, Extraktion, Filtration,
    Sublimation, Sonstige), die passenden Angaben und eine Bemerkung eintragen. Beim Wechsel der Art bleibt Eingetragenes erhalten.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen oder über **Ordner hinzufügen …** wählen, mehrere auf einmal mit
@@ -143,7 +146,7 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Ausbeute: Ausbeute, NMR-Umsatz, enthaltener Stoff oder Element (mit Rolle), Temperatur, Datum. Alles Ausgefüllte muss
     zutreffen, die Trefferzahl steht gleich im Fenster; zusammen mit Suchfeld, Status und Struktursuche. Bei mehreren
     Produkten genügt eines. Ohne Angabe (z. B. keine Ausbeute) ist eine Reaktion kein Treffer. Bei der Temperatur zählt jede
-    im Feld genannte (RT = 20–25 °C), Zeitschritte zählen nicht. Bekannte Lösungsmittel und Kürzel wie DCM finden genau
+    genannte, auch aus den Zeitschritten (RT = 20–25 °C). Bekannte Lösungsmittel und Kürzel wie DCM finden genau
     diesen Stoff, sonst genügt ein Teil des Namens. **Filter aufheben** steht im gelben Kasten.
 
 Katalysatoren gehören in ihre eigene Gruppe: Edukte und Reagenzien bestimmen die limitierende Komponente und damit die

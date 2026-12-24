@@ -118,7 +118,7 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
         b += [("kopf", t("Zeitschritte")),
               ("tabelle", [[t("Schritt"), t("Temperatur"), t("Start"), t("Ende"), t("Dauer (h:min:s)")],
                            *([t(s.text) if s.text in kern.SCHRITTE else s.text,  # Vorschlag aus der Liste, sonst eigener Text
-                              kern.dezimal(s.temperatur), zeitpunkt(s.start),
+                              kern.dezimal(kern.grad(s.temperatur)), zeitpunkt(s.start),
                               zeitpunkt(s.ende) or (t("läuft") if s.start else ""), s.dauer()]
                              for s in e.schritte)], (34, 14, 19, 19, 14))]
     if e.dc:

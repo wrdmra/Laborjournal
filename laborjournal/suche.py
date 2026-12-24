@@ -7,7 +7,7 @@ from functools import lru_cache
 from peakwerk import ansatz
 from rdkit import Chem
 
-from . import kern
+from . import kern, sprache
 from .kern import Experiment, Stoff
 
 
@@ -36,7 +36,7 @@ def finde(muster: str, e: Experiment) -> tuple[bool, str] | None:
     if q is None:
         return None
     # shortcut: Stoffe ohne Struktur (nur Summenformel) werden nicht gefunden; bei Bedarf Formel zu SMILES nachschlagen
-    treffer = [(_kanon(s.smiles, False) == _kanon(muster, False), f"{s.role} {ansatz.label(s)}")
+    treffer = [(_kanon(s.smiles, False) == _kanon(muster, False), f"{s.role} {sprache.label(s)}")
                for s in e.rows if (m := _mol(s.smiles)) is not None and m.HasSubstructMatch(q)]
     if not treffer:
         return None
@@ -51,7 +51,7 @@ def _prozent(wert: float) -> str:
 def ausbeuten(e: Experiment) -> str:
     """„Ausbeute 85 %“, bei mehreren Produkten mit Namen; ohne isolierte Masse leer."""
     paare = [(s, o.yield_pct) for s, o in zip(e.rows, kern.rechne(e.rows).rows) if s.role == kern.PRODUKT]
-    teile = [(f"{ansatz.label(s)} " if len(paare) > 1 else "") + _prozent(y) for s, y in paare if y is not None]
+    teile = [(f"{sprache.label(s)} " if len(paare) > 1 else "") + _prozent(y) for s, y in paare if y is not None]
     return "Ausbeute " + ", ".join(teile) if teile else ""
 
 
@@ -71,9 +71,9 @@ def _schluessel(s: Stoff) -> str:
 
 def _menge(s: Stoff, o: ansatz.Out) -> str:
     if s.role == kern.LOESUNGSMITTEL:
-        teile = [ansatz.volume_text(o.volume, True)] if o.volume is not None else []
+        teile = [ansatz.volume_text(o.volume, sprache.deutsch())] if o.volume is not None else []
     else:
-        teile = [ansatz.eq_text(s, o.eq, True)] if o.eq is not None else []
+        teile = [ansatz.eq_text(s, o.eq, sprache.deutsch())] if o.eq is not None else []
     return ", ".join(filter(None, [*teile, kern.loesung(s)])) or "ja"
 
 
@@ -86,7 +86,7 @@ def vergleich(experimente: list[Experiment]) -> list[tuple[str, list[str], bool]
         for paare in rechnungen:
             for s, _ in paare:
                 if s.role == rolle:
-                    namen.setdefault(_schluessel(s), ansatz.label(s))
+                    namen.setdefault(_schluessel(s), sprache.label(s))
         return [(name, [" + ".join(wert(s, o) for s, o in paare if s.role == rolle and _schluessel(s) == k) or "–"
                         for paare in rechnungen]) for k, name in namen.items()]
 

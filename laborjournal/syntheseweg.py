@@ -3,9 +3,7 @@
 
 from __future__ import annotations
 
-from peakwerk import ansatz
-
-from . import kern
+from . import kern, sprache
 from .kern import Experiment
 from .suche import _inchikey, _mol
 
@@ -13,7 +11,7 @@ from .suche import _inchikey, _mol
 # shortcut: Stereochemie muss übereinstimmen (ein Stoff mit und ohne Angabe gilt als zwei), lockern, wenn Wege deshalb reißen
 def stoffe(e: Experiment, rolle: str) -> dict[str, str]:
     """``{Schlüssel: Name}`` der Stoffe einer Rolle, die eine lesbare Struktur haben."""
-    return {_inchikey(s.smiles): ansatz.label(s) for s in e.rows if s.role == rolle and _mol(s.smiles) is not None}
+    return {_inchikey(s.smiles): sprache.label(s) for s in e.rows if s.role == rolle and _mol(s.smiles) is not None}
 
 
 def baum(journal: kern.Journal, projekt: str) -> list[Experiment]:

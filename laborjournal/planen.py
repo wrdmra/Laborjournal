@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from peakwerk import ansatz, ui
 from PySide6 import QtCore, QtWidgets
 
-from . import kern, suche, syntheseweg
+from . import kern, sprache, suche, syntheseweg
 from .kern import Experiment, Stoff
 
 Qt = QtCore.Qt
@@ -79,7 +79,7 @@ def rechne_stufe(s: Stufe) -> None:
     s.rows = skaliert(s.e.rows, s.faktor)
     for r, o in zip(s.rows, kern.rechne(s.rows).rows):
         if r.role not in (kern.PRODUKT, kern.LOESUNGSMITTEL) and r.conc is None and o.mass is not None and o.mass < 1:
-            s.hinweise.append(f"{ansatz.label(r)}: {ansatz.mass_text(o.mass, True)} sind kaum genau wägbar, Stammlösung?")
+            s.hinweise.append(f"{sprache.label(r)}: {ansatz.mass_text(o.mass, sprache.deutsch())} sind kaum genau wägbar, Stammlösung?")
     if s.faktor > GROSS:
         s.hinweise.append(f"Der Ansatz ist {s.faktor:.0f}-mal größer als die Vorlage: Kühlung und Zugabe bedenken.")
 
@@ -181,7 +181,7 @@ class Dialog(QtWidgets.QDialog):
         self.produkte = [i for i, r in enumerate(e.rows) if r.role == kern.PRODUKT]
         self.produkt = QtWidgets.QComboBox()
         for i in self.produkte:
-            self.produkt.addItem(ansatz.label(e.rows[i]), i)
+            self.produkt.addItem(sprache.label(e.rows[i]), i)
         self.produkt.currentIndexChanged.connect(self._neu_beginnen)
         self.menge = QtWidgets.QLineEdit(placeholderText="z. B. 500 mg oder 2 mmol")
         self.menge.textChanged.connect(self._fuelle)
@@ -254,7 +254,7 @@ class Dialog(QtWidgets.QDialog):
         karte = QtWidgets.QFrame()
         karte.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         lay = QtWidgets.QVBoxLayout(karte)
-        name = ansatz.label(st.e.rows[st.zeile])
+        name = sprache.label(st.e.rows[st.zeile])
         lay.addWidget(QtWidgets.QLabel(f"Stufe {i + 1} von {n}: {name}" if n > 1 else f"{name}", objectName="paneTitle", wordWrap=True))
         zeile = QtWidgets.QHBoxLayout()
         if not ziel:
@@ -331,12 +331,12 @@ class Dialog(QtWidgets.QDialog):
         if noetig is None and st.mitplanen:
             return ""
         if not st.mitplanen:
-            return ("Ist schon da" + (f": gebraucht werden {ansatz.sig(st.noetig, 3, True)} mmol." if st.noetig else "."))
+            return ("Ist schon da" + (f": gebraucht werden {ansatz.sig(st.noetig, 3, sprache.deutsch())} mmol." if st.noetig else "."))
         zeilen = []
         if st.fehler:
             zeilen.append(f"<span style='color:#b00020'>{html.escape(st.fehler)}</span>")
         elif st.faktor:
-            zeilen.append(f"Faktor gegenüber {st.e.id}: {ansatz.sig(st.faktor, 3, True)}")
+            zeilen.append(f"Faktor gegenüber {st.e.id}: {ansatz.sig(st.faktor, 3, sprache.deutsch())}")
         zeilen += [html.escape(h) for h in st.hinweise]
         return "<br>".join(zeilen)
 
@@ -352,14 +352,14 @@ class Dialog(QtWidgets.QDialog):
             if r.role == kern.PRODUKT and r is not st.rows[st.zeile]:
                 continue
             ziel = r is st.rows[st.zeile]
-            name = ansatz.label(r) + (f" ({kern.loesung(r)})" if r.conc is not None else "") \
+            name = sprache.label(r) + (f" ({kern.loesung(r)})" if r.conc is not None else "") \
                 + (f", Gehalt {r.purity:g} %".replace(".", ",") if r.purity and r.purity < 100 else "")
             mmol = st.noetig if ziel else o.n
             masse = st.noetig * o.m if ziel and o.m else o.mass
-            eq = f"erwartet {st.ausbeute:.0f} %" if ziel else (ansatz.eq_text(r, o.eq, True) if o.eq is not None else "")
-            werte = [name + (" (Ziel)" if ziel else ""), "" if masse is None else ansatz.mass_text(masse, True),
-                     "" if ziel or o.volume is None else ansatz.volume_text(o.volume, True),
-                     "" if mmol is None else ansatz.sig(mmol, 3, True), eq]
+            eq = f"erwartet {st.ausbeute:.0f} %" if ziel else (ansatz.eq_text(r, o.eq, sprache.deutsch()) if o.eq is not None else "")
+            werte = [name + (" (Ziel)" if ziel else ""), "" if masse is None else ansatz.mass_text(masse, sprache.deutsch()),
+                     "" if ziel or o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch()),
+                     "" if mmol is None else ansatz.sig(mmol, 3, sprache.deutsch()), eq]
             tab.insertRow(tab.rowCount())
             for c, t in enumerate(werte):
                 tab.setItem(tab.rowCount() - 1, c, QtWidgets.QTableWidgetItem(t))

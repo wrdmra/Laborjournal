@@ -21,7 +21,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, kern, massen, nummern, papierkorb, planen, reihe, saeule, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, kern, massen, nummern, papierkorb, planen, reihe, saeule, sprache, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .filter import Kriterien, pruefung, worte
 from .filterdialog import FilterDialog
 from .kern import Experiment, Journal, Schritt, Stoff
@@ -371,7 +371,7 @@ class NeuDialog(QtWidgets.QDialog):
                                       + " (Klick übernimmt)", objectName="muted")
         for b, s in enumerate(bekannte):
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(strukturbild(s.smiles, 96, 64)),
-                                             "\n".join(z for z in (umbrechbar(ansatz.label(s)), kern.loesung(s) or self._weitere(s) or s.formula) if z))
+                                             "\n".join(z for z in (umbrechbar(sprache.label(s)), kern.loesung(s) or self._weitere(s) or s.formula) if z))
             item.setData(Qt.ItemDataRole.UserRole, b)
             self.liste.addItem(item)
         for w in (self.titel, self.liste):
@@ -830,16 +830,16 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
     def _zeile(self, gruppe, s: Stoff, o: ansatz.Out, limitierend: bool) -> QtWidgets.QTreeWidgetItem:
         produkt = s.role == kern.PRODUKT
         komma = lambda x: x.replace(".", ",")  # noqa: E731
-        texte = [ansatz.label(s) + (f"  ({s.nu:g}×)" if s.nu != 1 else ""),
-                 "" if o.mass is None else ansatz.mass_text(o.mass, True),
-                 "" if o.volume is None else ansatz.volume_text(o.volume, True),
-                 "" if o.n is None or s.role == kern.LOESUNGSMITTEL else f"{ansatz.sig(o.n, 3, True)} mmol", ""]
+        texte = [sprache.label(s) + (f"  ({s.nu:g}×)" if s.nu != 1 else ""),
+                 "" if o.mass is None else ansatz.mass_text(o.mass, sprache.deutsch()),
+                 "" if o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch()),
+                 "" if o.n is None or s.role == kern.LOESUNGSMITTEL else f"{ansatz.sig(o.n, 3, sprache.deutsch())} mmol", ""]
         if produkt:
             texte[AEQ] = "–" if o.yield_pct is None else komma(f"{o.yield_pct:.1f} %")
         elif s.ref:
             texte[AEQ] = "1,00"
         elif o.eq is not None:
-            texte[AEQ] = komma(f"{o.eq:.2f}") if o.eq >= 0.0995 else ansatz.sig(o.eq, 2, True)
+            texte[AEQ] = komma(f"{o.eq:.2f}") if o.eq >= 0.0995 else ansatz.sig(o.eq, 2, sprache.deutsch())
         vorgabe = VORGABE.get(s.given) if s.value is not None else None
         if s.role == kern.EDUKT and (s.given, s.value) == ("eq", 1.0):  # von selbst gesetzt, nicht eingetragen
             vorgabe, texte[AEQ] = None, "1,00"
@@ -854,7 +854,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
                       + (" (Temperatur unbekannt)" if "Temperatur nicht genannt" in s.density_source else ""),
                       "" if s.purity is None else komma(f"Gehalt {s.purity:g} %"),
                       s.herkunft, s.aussehen, f"Smp. {s.schmelzpunkt}" if s.schmelzpunkt else "",
-                      f"theoretisch {ansatz.mass_text(o.theo_mass, True)}" if produkt and o.theo_mass is not None else "",
+                      f"theoretisch {ansatz.mass_text(o.theo_mass, sprache.deutsch())}" if produkt and o.theo_mass is not None else "",
                       "limitierend" if limitierend else ""]
         item = QtWidgets.QTreeWidgetItem(gruppe, texte)
         item.setData(0, ZEILE, s)

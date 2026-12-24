@@ -10,7 +10,7 @@ from pathlib import Path
 
 from peakwerk import ansatz, crosscheck
 
-from . import auswertung, umsatz
+from . import auswertung, sprache, umsatz
 
 PASST, HINWEIS, WIDERSPRUCH = "Passt", "Hinweis", "Widerspruch"
 _STATUS = {crosscheck.OK: PASST, crosscheck.HINT: HINWEIS, crosscheck.BAD: WIDERSPRUCH}
@@ -146,7 +146,7 @@ def produkt(rows: list) -> tuple[str, str] | None:
     from .suche import _mol
 
     # shortcut: bei mehreren Produkten nur das erste, Auswahl nachrüsten, wenn Spektren von Nebenprodukten dazukommen
-    return next(((ansatz.label(r), r.smiles) for r in rows if r.role == ansatz.PRODUKT and _mol(r.smiles) is not None), None)
+    return next(((sprache.label(r), r.smiles) for r in rows if r.role == ansatz.PRODUKT and _mol(r.smiles) is not None), None)
 
 
 def bericht(rows: list, dateien: list[Path], analysen: dict[str, str]) -> str:

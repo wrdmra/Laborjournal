@@ -13,7 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
-from . import auswertung, dcplatte, kern, reihe, saeule, umsatz
+from . import auswertung, dcplatte, kern, reihe, saeule, sprache, umsatz
 from .nummern import AUF, ZU, fett
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
@@ -39,16 +39,16 @@ def zeitpunkt(iso: str) -> str:
 
 
 def masse(mg):
-    return "" if mg is None else ansatz.mass_text(mg, True)
+    return "" if mg is None else ansatz.mass_text(mg, sprache.deutsch())
 
 
 def mmol(n):
-    return "" if n is None else f"{ansatz.sig(n, 3, True)} mmol"
+    return "" if n is None else f"{ansatz.sig(n, 3, sprache.deutsch())} mmol"
 
 
 def stoffname(nummern, r) -> str:
     """Name mit fetter Stoffnummer in Klammern, falls eine vergeben ist."""
-    return ansatz.label(r) + (f" ({n})" if (n := fett(nummern, r)) else "")
+    return sprache.label(r) + (f" ({n})" if (n := fett(nummern, r)) else "")
 
 
 def name(r, nummern=None):
@@ -72,8 +72,8 @@ def bloecke(e: kern.Experiment, dateien: list[Path], hinweise: list[str] | None 
         return "" if m is None else f"{m:.2f}".replace(".", ",")
 
     paare = list(zip(e.rows, res.rows))
-    einsatz = [[r.role, name(r, nummern) + (f" – {r.herkunft}" if r.herkunft else ""), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True),
-                mmol(o.n), "" if o.eq is None else ansatz.eq_text(r, o.eq, True)]
+    einsatz = [[r.role, name(r, nummern) + (f" – {r.herkunft}" if r.herkunft else ""), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch()),
+                mmol(o.n), "" if o.eq is None else ansatz.eq_text(r, o.eq, sprache.deutsch())]
                for r, o in paare if r.role != kern.PRODUKT]
     if einsatz:
         b += [("kopf", "Eingesetzte Stoffe"),
@@ -131,8 +131,8 @@ def ansatzzettel(e: kern.Experiment, nummern: dict | None = None) -> list[tuple]
     def molmasse(m):
         return "" if m is None else f"{m:.2f}".replace(".", ",")
 
-    zeilen = [[name(r, nummern), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, True), mmol(o.n),
-               "" if o.eq is None else ansatz.eq_text(r, o.eq, True), "", "□"]
+    zeilen = [[name(r, nummern), molmasse(o.m), masse(o.mass), "" if o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch()), mmol(o.n),
+               "" if o.eq is None else ansatz.eq_text(r, o.eq, sprache.deutsch()), "", "□"]
               for r, o in zip(e.rows, kern.rechne(e.rows).rows) if r.role != kern.PRODUKT]
     datum = f"{datetime.fromisoformat(e.angelegt):%d.%m.%Y}"
     b: list[tuple] = [("titel", kern.anzeigename(e, e.id)), ("text", f"{e.id} · {datum}"), ("schema", _schema(e, nummern)),
@@ -180,13 +180,13 @@ def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str
 
     def mit(r, *angaben):
         text = ", ".join(x for x in (fett(nummern, r), *angaben) if x)  # „(3a, 330 mg, …)“
-        return ansatz.label(r) + (f" ({text})" if text else "")
+        return sprache.label(r) + (f" ({text})" if text else "")
 
     def einsatz(r, o):
-        volumen = "" if o.volume is None else ansatz.volume_text(o.volume, True)
+        volumen = "" if o.volume is None else ansatz.volume_text(o.volume, sprache.deutsch())
         if r.role == kern.LOESUNGSMITTEL:
             return mit(r, volumen or masse(o.mass))
-        eq = "" if o.eq is None else ansatz.eq_text(r, o.eq, True)
+        eq = "" if o.eq is None else ansatz.eq_text(r, o.eq, sprache.deutsch())
         return mit(r, "" if r.conc is not None else masse(o.mass), volumen, kern.loesung(r), mmol(o.n), eq)
 
     if stoffe := [einsatz(r, o) for r, o in paare if r.role != kern.PRODUKT]:

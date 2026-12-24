@@ -7,9 +7,9 @@ import re
 from dataclasses import dataclass
 
 from PySide6 import QtCore, QtWidgets
-from peakwerk import ansatz, ui
+from peakwerk import ui
 
-from . import kern
+from . import kern, sprache
 
 Qt = QtCore.Qt
 IONEN = ("[M+H]+", "[M+Na]+", "[M+K]+", "[M+NH4]+", "[M-H]-")
@@ -51,7 +51,7 @@ def _teile(s: kern.Stoff) -> list[tuple[dict, int]]:
 def masse(s: kern.Stoff) -> Masse:
     from peakwerk.ms import core as msc
 
-    name = ansatz.label(s)
+    name = sprache.label(s)
     try:
         teile = _teile(s)
         if not teile:

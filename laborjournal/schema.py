@@ -7,6 +7,8 @@ import re
 from peakwerk import ansatz
 from peakwerk.ansatz import BOND, FONT, _structure, _text
 
+from . import sprache
+
 NAME, PFEIL = 190, 260  # Zielbreiten für Namen unter Strukturen und Text am Pfeil
 ZEILE = FONT + 5
 
@@ -30,16 +32,16 @@ def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "", nu
     ``nummern`` (je Zeile, leer = keine) stehen fett unter der Struktur, bei Stoffen am Pfeil in Klammern."""
     ueber, mittel, seiten = [], [], ([], [])
     for r, o, nr in zip(rows, res.rows, nummern or [""] * len(rows)):
-        name = ansatz.label(r) + (f" ({nr})" if nr else "")
+        name = sprache.label(r) + (f" ({nr})" if nr else "")
         if r.role in (ansatz.REAGENZ, ansatz.KATALYSATOR):
-            menge = f"({ansatz.eq_text(r, o.eq, True)})".replace(" ", "\u00a0") if o.eq is not None else ""
+            menge = f"({ansatz.eq_text(r, o.eq, sprache.deutsch())})".replace(" ", "\u00a0") if o.eq is not None else ""
             ueber += umbrich(f"{name} {menge}".strip(), PFEIL, FONT)
         elif r.role == ansatz.LOESUNGSMITTEL:
             mittel.append(name)
         else:
             bild = _structure(r.smiles)
             b, h = (bild[1], bild[2]) if bild else (0, BOND)
-            text = umbrich(ansatz.label(r), max(NAME, b), FONT - 1)
+            text = umbrich(sprache.label(r), max(NAME, b), FONT - 1)
             text += [nr] if nr else []
             platz = max(b, *(_width(t, FONT - 1) for t in text)) + 12
             seiten[r.role == ansatz.PRODUKT].append((bild, b, h, text, f"{r.nu:g}" if r.nu not in (0, 1) else "", platz, bool(nr)))

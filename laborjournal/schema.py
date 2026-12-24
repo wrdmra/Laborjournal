@@ -1,0 +1,81 @@
+"""Reaktionsschema als SVG. Wie ``ansatz.scheme_svg``, bricht aber lange Namen um, damit die Strukturen lesbar groß bleiben."""
+
+from __future__ import annotations
+
+import re
+
+from peakwerk import ansatz
+from peakwerk.ansatz import BOND, FONT, _structure, _text
+
+NAME, PFEIL = 190, 260  # Zielbreiten für Namen unter Strukturen und Text am Pfeil
+ZEILE = FONT + 5
+
+
+def _width(text: str, groesse: float = FONT) -> float:
+    return 0.53 * groesse * len(text)  # shortcut: geschätzt für Arial, echte Schriftmaße erst, wenn sich Texte überlappen
+
+
+def umbrich(text: str, breite: float, groesse: float) -> list[str]:
+    """Umbruch an Leerzeichen, hinter Bindestrichen und schließenden Klammern; ein längeres Stück bleibt ganz."""
+    zeilen = [""]
+    for stueck in re.findall(r"[^ \-)\]]*(?:[\-)\]]+| +|$)", text):
+        if zeilen[-1] and _width((zeilen[-1] + stueck).strip(), groesse) > breite:
+            zeilen.append("")
+        zeilen[-1] += stueck
+    return [z.strip() for z in zeilen]
+
+
+def svg(rows: list, res: ansatz.Result, temperatur: str = "", zeit: str = "") -> str:
+    """Edukte → Produkte, Reagenzien und Katalysatoren über, Lösungsmittel und Bedingungen unter dem Pfeil."""
+    ueber, mittel, seiten = [], [], ([], [])
+    for r, o in zip(rows, res.rows):
+        if r.role in (ansatz.REAGENZ, ansatz.KATALYSATOR):
+            menge = f"({ansatz.eq_text(r, o.eq, True)})".replace(" ", "\u00a0") if o.eq is not None else ""
+            ueber += umbrich(f"{ansatz.label(r)} {menge}".strip(), PFEIL, FONT)
+        elif r.role == ansatz.LOESUNGSMITTEL:
+            mittel.append(ansatz.label(r))
+        else:
+            bild = _structure(r.smiles)
+            b, h = (bild[1], bild[2]) if bild else (0, BOND)
+            text = umbrich(ansatz.label(r), max(NAME, b), FONT - 1)
+            platz = max(b, *(_width(t, FONT - 1) for t in text)) + 12
+            seiten[r.role == ansatz.PRODUKT].append((bild, b, h, text, f"{r.nu:g}" if r.nu not in (0, 1) else "", platz))
+    if not all(seiten):
+        raise ValueError("Für das Schema braucht es mindestens ein Edukt und ein Produkt.")
+    unter = umbrich(", ".join(mittel), PFEIL, FONT) if mittel else []
+    unter += [t] if (t := ", ".join(x for x in (temperatur.strip(), zeit.strip()) if x)) else []
+
+    alle = seiten[0] + seiten[1]
+    oben = max(BOND, *(s[2] for s in alle)) / 2
+    pfeil = max([110.0, *(_width(t, FONT) + 30 for t in ueber + unter)])
+    mitte = max(oben, len(ueber) * ZEILE + 8) + 10
+    hoehe = mitte + max(oben + 8 + ZEILE * max(len(s[3]) for s in alle), len(unter) * ZEILE + 14) + 10
+    teile, x = [], 12.0
+
+    def seite(stoffe) -> None:
+        nonlocal x
+        for k, (bild, b, h, text, nu, platz) in enumerate(stoffe):
+            if k:
+                teile.append(_text(x + 14, mitte + 6, "+", 22))
+                x += 28
+            if nu:
+                teile.append(_text(x + 8, mitte + 6, nu, 18))
+                x += _width(nu, 18) + 8
+            if bild:
+                teile.append(f"<g transform='translate({x + (platz - b) / 2:.1f},{mitte - h / 2:.1f})'>{bild[0]}</g>")
+            y = mitte + oben + ZEILE if bild else mitte + 5 - (len(text) - 1) * ZEILE / 2
+            teile.extend(_text(x + platz / 2, y + i * ZEILE, t, FONT - 1) for i, t in enumerate(text))
+            x += platz
+
+    seite(seiten[0])
+    x += 14
+    teile.append(f"<path d='M {x:.1f},{mitte:.1f} L {x + pfeil - 9:.1f},{mitte:.1f}' stroke='#000000' stroke-width='1.8' fill='none'/>")
+    teile.append(f"<path d='M {x + pfeil:.1f},{mitte:.1f} L {x + pfeil - 11:.1f},{mitte - 5:.1f} L {x + pfeil - 11:.1f},{mitte + 5:.1f} Z' "
+                 "stroke='none' fill='#000000'/>")
+    teile.extend(_text(x + pfeil / 2, mitte - 9 - (len(ueber) - 1 - i) * ZEILE, t) for i, t in enumerate(ueber))
+    teile.extend(_text(x + pfeil / 2, mitte + 19 + i * ZEILE, t) for i, t in enumerate(unter))
+    x += pfeil + 14
+    seite(seiten[1])
+    x += 12
+    return (f"<?xml version='1.0' encoding='UTF-8'?>\n<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='{x:.0f}' "
+            f"height='{hoehe:.0f}' viewBox='0 0 {x:.0f} {hoehe:.0f}'>\n" + "\n".join(teile) + "\n</svg>\n")

@@ -19,6 +19,8 @@ from peakwerk import ansatz
 from peakwerk.ansatz import EDUKT, KATALYSATOR, LOESUNGSMITTEL, PRODUKT, REAGENZ
 from peakwerk.fileio import write_text
 
+from . import schema
+
 GRUPPEN = {EDUKT: "Edukte", REAGENZ: "Reagenzien", KATALYSATOR: "Katalysatoren", LOESUNGSMITTEL: "Lösungsmittel",
            PRODUKT: "Produkte"}
 STATUS = ("Geplant", "Läuft", "Abgeschlossen", "Fehlgeschlagen")
@@ -95,7 +97,8 @@ def entferne(rows: list[Stoff], s: Stoff) -> None:
 
 def setze_ein(rows: list[Stoff], s: Stoff, rolle: str, platz: int | None = None) -> None:
     """Neuen Stoff in eine Gruppe setzen oder einen vorhandenen dorthin verschieben (``platz`` innerhalb der Gruppe)."""
-    if any(r is s for r in rows):
+    vorhanden = any(r is s for r in rows)
+    if vorhanden:
         if rolle in (LOESUNGSMITTEL, PRODUKT):
             _ersatzbezug(rows, s)
         if platz is not None and s.role == rolle:
@@ -103,6 +106,8 @@ def setze_ein(rows: list[Stoff], s: Stoff, rolle: str, platz: int | None = None)
         rows[:] = [r for r in rows if r is not s]
         if PRODUKT in (rolle, s.role) and rolle != s.role:
             s.given, s.value = "", None  # isolierte Ausbeute ist keine Einwaage und umgekehrt
+    if rolle == EDUKT and s.value is None and not (s.role == EDUKT and vorhanden):
+        s.given, s.value = "eq", 1.0  # Edukte zählen 1 Äquivalent, bis etwas anderes eingetragen wird
     s.role = rolle
     gruppen = {g: [r for r in rows if r.role == g] for g in GRUPPEN}
     gruppen[rolle].insert(len(rows) if platz is None else platz, s)
@@ -114,6 +119,12 @@ def setze_ein(rows: list[Stoff], s: Stoff, rolle: str, platz: int | None = None)
 # ------------------------------------------------------------------ Experiment
 def jetzt() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+SCHRITTE = ("Rühren", "Refluxieren", "Erhitzen", "Abkühlen lassen", "Kühlen im Eisbad", "Auftauen lassen", "Zutropfen", "Zugeben",
+            "Entgasen", "DC-Kontrolle", "Quenchen", "Extrahieren", "Waschen", "Trocknen über MgSO₄", "Abfiltrieren",
+            "Einengen am Rotationsverdampfer", "Kristallisieren lassen", "Umkristallisieren", "Säulenchromatographie",
+            "Destillieren", "Trocknen im Vakuum")
 
 
 @dataclass
@@ -202,7 +213,7 @@ class Experiment:
 
     def schema(self) -> str:
         """Reaktionsschema als SVG; ``ValueError``, solange Edukt oder Produkt fehlt."""
-        return ansatz.scheme_svg(self.rows, rechne(self.rows), "", self.temperatur, self.zeit)
+        return schema.svg(self.rows, rechne(self.rows), self.temperatur, self.zeit)
 
 
 # ------------------------------------------------------------------ Ablage
@@ -283,6 +294,9 @@ class Journal:
         """Neue Reaktion aus einer vorhandenen: Stoffe und Bedingungen, mit ``alles`` auch Einwaagen, Protokollschritte,
         Durchführung und Literatur. Ausbeute, Zeiten und Messdaten gehören zum alten Ansatz und kommen nie mit."""
         rows = [replace(r) if alles and r.role != PRODUKT else replace(r, given="", value=None) for r in e.rows]
+        for r in rows:
+            if r.role == EDUKT and not r.ref and r.value is None:
+                r.given, r.value = "eq", 1.0
         weiteres = dict(text=e.text, schritte=[Schritt(s.text, s.temperatur) for s in e.schritte],
                         literatur=[replace(x) for x in e.literatur]) if alles else {}
         return self.neu(e.name, projekt, rows=rows, temperatur=e.temperatur, zeit=e.zeit, **weiteres)

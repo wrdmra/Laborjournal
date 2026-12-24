@@ -74,6 +74,11 @@ def zeile(*teile) -> QtWidgets.QHBoxLayout:
     return lay
 
 
+def umbrechbar(name: str) -> str:
+    """Nullbreiten-Leerzeichen, damit Qt lange Stoffnamen auch hinter Bindestrichen und Klammern umbricht."""
+    return re.sub(r"([\-)\]])", "\\1\u200b", name)
+
+
 def struktur_svg(smiles: str, w: int, h: int) -> bytes:
     """Struktur ganz in Schwarz (``mol.svg`` färbt Heteroatome)."""
     from rdkit.Chem.Draw import rdMolDraw2D
@@ -280,12 +285,14 @@ class NeuDialog(QtWidgets.QDialog):
         self.status = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.liste = QtWidgets.QListWidget()
         self.liste.setIconSize(QtCore.QSize(96, 64))
+        self.liste.setWordWrap(True)
+        self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.liste.itemActivated.connect(self._bekannt)
         self.liste.itemClicked.connect(self._bekannt)
         self.titel = QtWidgets.QLabel("Schon verwendet (Klick übernimmt)", objectName="muted")
         for b, s in enumerate(bekannte):
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(strukturbild(s.smiles, 96, 64)),
-                                             "\n".join(z for z in (ansatz.label(s), kern.loesung(s) or s.formula) if z))
+                                             "\n".join(z for z in (umbrechbar(ansatz.label(s)), kern.loesung(s) or s.formula) if z))
             item.setData(Qt.ItemDataRole.UserRole, b)
             self.liste.addItem(item)
         for w in (self.titel, self.liste):
@@ -377,21 +384,116 @@ class NeuDialog(QtWidgets.QDialog):
 
 
 # ------------------------------------------------------------------ Reaktionstabelle
-SPALTEN = ["Stoff", "Lösung / Dichte", "M / (g/mol)", "Masse", "Volumen", "n", "Äq. / Ausbeute", "Hinweis"]
-STOFF, LOESUNG, MOLMASSE, MASSE, VOLUMEN, MENGE, AEQ, HINWEIS = range(8)
+SPALTEN = ["Stoff", "Masse", "Volumen", "Stoffmenge", "Äquivalente"]
+STOFF, MASSE, VOLUMEN, MENGE, AEQ = range(5)
 GROESSE = {MASSE: "masse", VOLUMEN: "volumen", MENGE: "n", AEQ: "eq"}
 VORGABE = {"mg": (MASSE, "mg"), "g": (MASSE, "g"), "ml": (VOLUMEN, "mL"), "ul": (VOLUMEN, "µL"), "n": (MENGE, "mmol"),
            "eq": (AEQ, ""), "molpct": (AEQ, "mol-%")}
+ZEILE, ROLLE, ZUSATZ, FEHLER = (Qt.ItemDataRole.UserRole + i for i in range(4))
 
 
-class Spalten(QtWidgets.QStyledItemDelegate):
-    """Bearbeitbar sind nur die Mengenspalten; der Stoff selbst per Doppelklick im Dialog."""
+def einheit(s: Stoff, spalte: int) -> str:
+    """Einheit für eine Zahl ohne Einheit; steht blass im leeren Feld."""
+    if s.role == kern.KATALYSATOR and spalte in (MASSE, AEQ):
+        return {MASSE: "mg", AEQ: "mol-%"}[spalte]
+    return {MASSE: "g", VOLUMEN: "mL", MENGE: "mmol", AEQ: "Äq."}[spalte]
+
+
+def eintragbar(s: Stoff | None, spalte: int) -> bool:
+    if s is None or spalte not in GROESSE:
+        return False
+    if s.role == kern.LOESUNGSMITTEL:
+        return spalte in (MASSE, VOLUMEN)
+    return spalte != AEQ or not (s.ref or s.role == kern.PRODUKT)
+
+
+class Zellen(QtWidgets.QStyledItemDelegate):
+    """Name über beliebig viele Zeilen mit den Stoffdaten darunter; Mengen als Eingabefelder."""
+    UMBRUCH = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+
+    @staticmethod
+    def _name(index) -> str:
+        return umbrechbar(index.data() or "")
+
+    @staticmethod
+    def _klein(schrift) -> QtGui.QFont:
+        f = QtGui.QFont(schrift)
+        f.setPointSizeF(f.pointSizeF() * 0.9)
+        return f
+
+    def _hoehen(self, option, index, breite: int) -> tuple[int, int]:
+        hoch = QtCore.QRect(0, 0, breite, 10_000)
+        return (QtGui.QFontMetrics(option.font).boundingRect(hoch, self.UMBRUCH, self._name(index)).height(),
+                QtGui.QFontMetrics(self._klein(option.font)).boundingRect(hoch, self.UMBRUCH, index.data(ZUSATZ) or "").height())
+
+    def sizeHint(self, option, index):
+        if index.siblingAtColumn(0).data(ZEILE) is None:
+            return QtCore.QSize(0, 36)
+        if index.column() != STOFF:
+            return QtCore.QSize(0, 46)
+        self.initStyleOption(option, index)
+        baum = option.widget
+        return QtCore.QSize(0, max(46, sum(self._hoehen(option, index, baum.columnWidth(0) - baum.indentation() - 20)) + 18))
+
+    @staticmethod
+    def _feld(rect) -> QtCore.QRect:
+        return QtCore.QRect(rect.x() + 4, rect.center().y() - 15, rect.width() - 8, 31)
+
+    def paint(self, p, option, index) -> None:
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text, opt.text = opt.text, ""
+        opt.widget.style().drawControl(QtWidgets.QStyle.ControlElement.CE_ItemViewItem, opt, p, opt.widget)
+        s = index.siblingAtColumn(0).data(ZEILE)
+        blass = QtGui.QColor(style.MUTED)
+        mitte = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+        p.save()
+        p.setFont(opt.font)
+        if s is None:
+            p.setPen(blass)
+            p.drawText(opt.rect.adjusted(14, 0, 0, 0), mitte, text)
+        elif index.column() == STOFF:
+            r = opt.rect.adjusted(10, 8, -10, -8)
+            hoch, _ = self._hoehen(opt, index, r.width())
+            p.setPen(QtGui.QColor(style.TEXT))
+            p.drawText(r, self.UMBRUCH, self._name(index))
+            p.setFont(self._klein(opt.font))
+            p.setPen(QtGui.QColor("#9f2f2d") if index.data(FEHLER) else blass)
+            p.drawText(r.adjusted(0, hoch + 2, 0, 0), self.UMBRUCH, index.data(ZUSATZ) or "")
+        else:
+            r = self._feld(opt.rect)
+            if eintragbar(s, index.column()):
+                p.setRenderHint(p.RenderHint.Antialiasing)
+                p.setPen(QtGui.QColor(style.FIELD))
+                p.setBrush(QtGui.QColor("#ffffff"))
+                p.drawRoundedRect(QtCore.QRectF(r).adjusted(.5, .5, -.5, -.5), 5, 5)
+                if not text:
+                    text = einheit(s, index.column())
+                    p.setPen(QtGui.QColor("#b5b3ad"))
+                else:
+                    p.setPen(QtGui.QColor(style.TEXT))
+            else:
+                p.setPen(QtGui.QColor(style.TEXT) if s.role == kern.PRODUKT else blass)
+            p.drawText(r.adjusted(10, 0, -4, 0), mitte, text)
+        p.restore()
 
     def createEditor(self, parent, option, index):
-        s = index.sibling(index.row(), 0).data(Qt.ItemDataRole.UserRole)
-        if s is None or index.column() not in GROESSE or index.column() == AEQ and (s.ref or s.role == kern.PRODUKT):
+        s = index.siblingAtColumn(0).data(ZEILE)
+        if not eintragbar(s, index.column()):
             return None
-        return super().createEditor(parent, option, index)
+        return QtWidgets.QLineEdit(parent, placeholderText=einheit(s, index.column()))
+
+    def updateEditorGeometry(self, editor, option, index) -> None:
+        editor.setGeometry(self._feld(option.rect))
+
+    def setModelData(self, editor, model, index) -> None:
+        """Nur eine echte Änderung zählt als Eingabe. Eine bloße Zahl behält die Einheit, die im Feld stand."""
+        text, alt = editor.text().strip(), index.data() or ""
+        if text == alt:
+            return
+        if re.fullmatch(r"[\d.,]+", text):
+            text = f"{text} {re.sub(r'^[0-9., ]+', '', alt) if alt else einheit(index.siblingAtColumn(0).data(ZEILE), index.column())}"
+        model.setData(index, text.strip())
 
 
 class Reaktionstabelle(QtWidgets.QTreeWidget):
@@ -404,7 +506,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         super().__init__()
         self.rows: list[Stoff] = []
         self.setHeaderLabels(SPALTEN)
-        self.setItemDelegate(Spalten(self))
+        self.setItemDelegate(Zellen(self))
         self.setRootIsDecorated(False)
         self.setItemsExpandable(False)
         self.setIndentation(12)
@@ -415,9 +517,26 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menue)
         self.itemChanged.connect(self._eingabe)
-        self.itemDoubleClicked.connect(lambda item, spalte: spalte <= MOLMASSE and self.bearbeite())
-        for i, b in enumerate((165, 115, 80, 80, 80, 85, 110)):
-            self.setColumnWidth(i, b)
+        self.itemClicked.connect(self._klick)
+        self.itemDoubleClicked.connect(self._doppelklick)
+        kopf = self.header()
+        kopf.setStretchLastSection(False)
+        kopf.setSectionsMovable(False)
+        kopf.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Fixed)
+        kopf.setSectionResizeMode(STOFF, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        kopf.sectionResized.connect(lambda i, *_: i == STOFF and QtCore.QTimer.singleShot(0, self, self._hoehe))
+
+    def _klick(self, item, spalte: int) -> None:
+        if eintragbar(item.data(0, ZEILE), spalte):
+            self.editItem(item, spalte)
+
+    def _doppelklick(self, item, spalte: int) -> None:
+        s = item.data(0, ZEILE)
+        if spalte == STOFF:
+            self.bearbeite()
+        elif s is not None and s.ref and spalte == AEQ:
+            self.meldung.emit("Dieser Stoff ist fest 1 Äquivalent, die anderen richten sich nach ihm. Zum Ändern einen anderen "
+                              "Stoff anklicken und „Als 1 Äq. festlegen“ wählen.")
 
     # ---- Ziehen und Ablegen
     def mimeTypes(self):
@@ -443,7 +562,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         if "zeile" not in d:
             return False
         s = self.rows[d["zeile"]]
-        rolle = parent.data(0, Qt.ItemDataRole.UserRole + 1)
+        rolle = parent.data(0, ROLLE)
         # verzögert: der Neuaufbau löscht Einträge, mit denen Qt beim Ablegen noch arbeitet
         QtCore.QTimer.singleShot(0, self, lambda: self.setze_ein(s, rolle, index))
         return True
@@ -470,6 +589,8 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         except ValueError as e:
             self.meldung.emit(str(e))
         else:
+            if s.value is None and s.role == kern.EDUKT and not s.ref:  # Feld geleert: zurück auf 1 Äquivalent
+                s.given, s.value = "eq", 1.0
             self.meldung.emit("")
             self.geaendert.emit()
         QtCore.QTimer.singleShot(0, self, lambda: self.zeige(s))  # der Editor dieser Zelle schließt gerade
@@ -495,7 +616,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
     def bezug(self) -> None:
         s = self.gewaehlt()
         if s is None or s.role in (kern.LOESUNGSMITTEL, kern.PRODUKT):
-            self.meldung.emit("Als Bezug zuerst ein Edukt oder Reagenz anklicken.")
+            self.meldung.emit("Zuerst ein Edukt oder Reagenz anklicken.")
             return
         kern.setze_bezug(self.rows, s)
         self._fertig(s)
@@ -505,7 +626,7 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
             return
         m = QtWidgets.QMenu(self)
         m.addAction("Bearbeiten …", self.bearbeite)
-        m.addAction("Als Bezug (1,00 Äq.)", self.bezug)
+        m.addAction("Als 1 Äq. festlegen", self.bezug)
         for rolle, titel in kern.GRUPPEN.items():
             if rolle != s.role:
                 m.addAction(f"Nach „{titel}“ verschieben", lambda r=rolle: self.setze_ein(s, r))
@@ -518,12 +639,16 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
         res = kern.rechne(self.rows)
         self.blockSignals(True)
         self.clear()
+        for c in range(MASSE, len(SPALTEN)):  # hier, weil style.sheet leere Tabellen neu misst
+            self.setColumnWidth(c, 122)
         for rolle, titel in kern.GRUPPEN.items():
             gruppe = QtWidgets.QTreeWidgetItem(self)
-            gruppe.setSizeHint(0, QtCore.QSize(0, 36))
-            gruppe.setData(0, Qt.ItemDataRole.UserRole + 1, rolle)
+            if rolle == kern.PRODUKT:
+                gruppe.setText(MASSE, "isoliert")
+                gruppe.setText(AEQ, "Ausbeute")
+            gruppe.setData(0, ROLLE, rolle)
             gruppe.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsDropEnabled)
-            gruppe.setFirstColumnSpanned(True)
+            gruppe.setFirstColumnSpanned(rolle != kern.PRODUKT)
             for c in range(len(SPALTEN)):
                 gruppe.setBackground(c, QtGui.QColor(style.CANVAS))
             plus = ui.button(f"+ {rolle}", lambda rolle=rolle: self.neu.emit(rolle), f"{rolle} hinzufügen")
@@ -542,48 +667,53 @@ class Reaktionstabelle(QtWidgets.QTreeWidget):
                         self.setCurrentItem(item)
         self.expandAll()
         self.blockSignals(False)
+        self._hoehe()
+
+    def _hoehe(self) -> None:
+        self.doItemsLayout()  # Namen brechen je nach Breite anders um
         hoehe = sum(self.sizeHintForIndex(self.indexFromItem(it)).height() for g in range(self.topLevelItemCount())
                     for it in [self.topLevelItem(g), *(self.topLevelItem(g).child(k)
                                                       for k in range(self.topLevelItem(g).childCount()))])
-        self.setFixedHeight(hoehe + self.header().sizeHint().height() + 28)
+        self.setFixedHeight(hoehe + self.header().sizeHint().height() + 4)
 
     def _zeile(self, gruppe, s: Stoff, o: ansatz.Out, limitierend: bool) -> QtWidgets.QTreeWidgetItem:
         produkt = s.role == kern.PRODUKT
-        dichte = "" if s.density is None else f"ρ {s.density:g} g/mL".replace(".", ",")
-        texte = [ansatz.label(s) + (f"  ({s.nu:g}×)" if s.nu != 1 else ""), kern.loesung(s) or dichte,
-                 "" if o.m is None else f"{o.m:.2f}".replace(".", ","),
+        komma = lambda x: x.replace(".", ",")  # noqa: E731
+        texte = [ansatz.label(s) + (f"  ({s.nu:g}×)" if s.nu != 1 else ""),
                  "" if o.mass is None else ansatz.mass_text(o.mass, True),
                  "" if o.volume is None else ansatz.volume_text(o.volume, True),
-                 "" if o.n is None else f"{ansatz.sig(o.n, 3, True)} mmol", "", ""]
+                 "" if o.n is None or s.role == kern.LOESUNGSMITTEL else f"{ansatz.sig(o.n, 3, True)} mmol", ""]
         if produkt:
-            texte[AEQ] = "" if o.yield_pct is None else f"{o.yield_pct:.1f} %".replace(".", ",")
-        elif o.eq is not None:
-            texte[AEQ] = f"{o.eq:.2f}".replace(".", ",") if o.eq >= 0.0995 else ansatz.sig(o.eq, 2, True)
-        hinweise = []
-        if o.error:
-            hinweise.append(o.error)
-        elif produkt and o.theo_mass is not None:
-            hinweise.append(f"theoretisch {ansatz.mass_text(o.theo_mass, True)}")
+            texte[AEQ] = "–" if o.yield_pct is None else komma(f"{o.yield_pct:.1f} %")
         elif s.ref:
-            hinweise.append("Bezug" if s.value else "Bezug – Menge eintragen")
-        if limitierend:
-            hinweise.append("limitierend")
-        texte[HINWEIS] = " · ".join(hinweise)
+            texte[AEQ] = "1,00  fest"
+        elif o.eq is not None:
+            texte[AEQ] = komma(f"{o.eq:.2f}") if o.eq >= 0.0995 else ansatz.sig(o.eq, 2, True)
         vorgabe = VORGABE.get(s.given) if s.value is not None else None
+        if s.role == kern.EDUKT and (s.given, s.value) == ("eq", 1.0):  # von selbst gesetzt, nicht eingetragen
+            vorgabe, texte[AEQ] = None, "1,00"
         if vorgabe:  # eigene Eingabe ungerundet zeigen
-            texte[vorgabe[0]] = f"{s.value:.10g} {vorgabe[1]}".strip().replace(".", ",")
-        item = QtWidgets.QTreeWidgetItem(gruppe, texte)
-        item.setData(0, Qt.ItemDataRole.UserRole, s)
-        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
-        for c in range(MASSE, HINWEIS):
-            if vorgabe and c == vorgabe[0]:
-                schrift = item.font(c)
-                schrift.setBold(True)
-                item.setFont(c, schrift)
-                item.setToolTip(c, "Eigene Eingabe; die übrigen Werte sind daraus berechnet")
+            texte[vorgabe[0]] = komma(f"{s.value:.10g} {vorgabe[1]}".strip())
         if o.error:
-            item.setForeground(HINWEIS, QtGui.QColor("#9f2f2d"))
-        item.setToolTip(HINWEIS, texte[HINWEIS])
+            zusatz = [o.error + (" – Doppelklick auf den Namen zum Eintragen" if "fehlt" in o.error else "")]
+        else:
+            zusatz = [ansatz._formula_text(s.formula) if s.name.strip() else "", "" if o.m is None else komma(f"{o.m:.2f} g/mol"), kern.loesung(s),
+                      "" if s.density is None else komma(f"ρ {s.density:g} g/mL"),
+                      "" if s.purity is None else komma(f"Gehalt {s.purity:g} %"),
+                      f"theoretisch {ansatz.mass_text(o.theo_mass, True)}" if produkt and o.theo_mass is not None else "",
+                      "limitierend" if limitierend else ""]
+        item = QtWidgets.QTreeWidgetItem(gruppe, texte)
+        item.setData(0, ZEILE, s)
+        item.setData(0, ZUSATZ, " · ".join(z for z in zusatz if z))
+        item.setData(0, FEHLER, bool(o.error))
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+        if vorgabe:
+            schrift = item.font(vorgabe[0])
+            schrift.setBold(True)
+            item.setFont(vorgabe[0], schrift)
+            item.setToolTip(vorgabe[0], "Von dir eingetragen; die übrigen Werte sind daraus berechnet")
+        if s.ref:
+            item.setToolTip(AEQ, "Fest 1 Äquivalent: Änderst du hier die Masse, rechnen sich die anderen Stoffe mit um")
         return item
 
 
@@ -600,8 +730,16 @@ class Schema(QtWidgets.QWidget):
             self.renderer.load(QtCore.QByteArray(e.schema().encode()))
         except ValueError:
             self.renderer.load(QtCore.QByteArray())
-        self.setFixedHeight(min(260, max(90, self.renderer.defaultSize().height())) if self.renderer.isValid() else 90)
+        self._passe_an()
         self.update()
+
+    def resizeEvent(self, _) -> None:
+        self._passe_an()
+
+    def _passe_an(self) -> None:
+        """Nur so hoch, wie das Schema bei dieser Breite wird."""
+        g = self.renderer.defaultSize()
+        self.setFixedHeight(max(90, round(g.height() * min(1, self.width() / g.width()))) if self.renderer.isValid() else 90)
 
     def paintEvent(self, _) -> None:
         maler = QtGui.QPainter(self)
@@ -618,6 +756,11 @@ class Schema(QtWidgets.QWidget):
 
 
 # ------------------------------------------------------------------ Protokoll mit Timer
+class Auswahl(QtWidgets.QComboBox):
+    def wheelEvent(self, e) -> None:
+        e.ignore()  # Blättern auf der Seite soll keine Auswahl verstellen
+
+
 class Protokoll(QtWidgets.QWidget):
     geaendert = QtCore.Signal()
     meldung = QtCore.Signal(str)
@@ -625,7 +768,13 @@ class Protokoll(QtWidgets.QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.schritte: list[Schritt] = []
-        self.was = QtWidgets.QLineEdit(placeholderText="Was wird gemacht? z. B. Zutropfen n-BuLi")
+        self.auswahl = Auswahl(editable=True, insertPolicy=QtWidgets.QComboBox.InsertPolicy.NoInsert, maxVisibleItems=25)
+        self.auswahl.addItems(kern.SCHRITTE)
+        self.auswahl.setCompleter(None)  # ergänzte sonst „Trocknen“ ungefragt zu „Trocknen im Vakuum“
+        self.auswahl.setCurrentIndex(-1)
+        self.auswahl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.was = self.auswahl.lineEdit()
+        self.was.setPlaceholderText("Schritt auswählen oder selbst eintippen, z. B. Zutropfen n-BuLi")
         self.temperatur = QtWidgets.QLineEdit(placeholderText="Temperatur, z. B. −78 °C")
         self.temperatur.setMaximumWidth(190)
         self.was.returnPressed.connect(self.start)
@@ -638,7 +787,7 @@ class Protokoll(QtWidgets.QWidget):
         self.tabelle.itemChanged.connect(self._eingabe)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(zeile(self.was, self.temperatur, ui.button("Timer starten", self.start, primary=True)))
+        lay.addLayout(zeile(self.auswahl, self.temperatur, ui.button("Timer starten", self.start, primary=True)))
         lay.addWidget(self.tabelle)
         self.uhr = QtCore.QTimer(self, interval=1000)
         self.uhr.timeout.connect(self._tick)
@@ -646,6 +795,7 @@ class Protokoll(QtWidgets.QWidget):
 
     def start(self) -> None:
         self.schritte.append(Schritt(self.was.text().strip() or "Schritt", self.temperatur.text().strip(), kern.jetzt()))
+        self.auswahl.setCurrentIndex(-1)
         self.was.clear()
         self.temperatur.clear()
         self._fertig()
@@ -948,7 +1098,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         # Mitte
         self.titel = QtWidgets.QLineEdit(objectName="titel", placeholderText="Name des Experiments")
-        self.status = QtWidgets.QComboBox()
+        self.status = Auswahl()
         self.status.addItems(kern.STATUS)
         self.gespeichert = QtWidgets.QLabel(objectName="muted")
         menue = QtWidgets.QToolButton(objectName="menuButton", text="Menü")
@@ -975,9 +1125,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
         lay.addWidget(self.schema)
         lay.addLayout(ui.row(QtWidgets.QLabel("Temperatur"), self.temperatur, QtWidgets.QLabel("Zeit"), self.zeit))
         lay.addWidget(abschnitt("Stoffe und Mengen"))
+        lay.addWidget(ui.muted("Feld anklicken und die Menge eintragen, z. B. 1,2 g oder 4,5 mL. Fett steht, was du eingetragen "
+                               "hast, der Rest wird berechnet."))
         lay.addWidget(self.tabelle)
         lay.addLayout(ui.row(ui.button("Bearbeiten …", self.tabelle.bearbeite, "Dichte, Gehalt oder Lösung (z. B. 2,5 M in Hexan)"),
-                             ui.button("Als Bezug", self.tabelle.bezug, "Dieser Stoff zählt als 1,00 Äquivalent"),
+                             ui.button("Als 1 Äq. festlegen", self.tabelle.bezug, "Nach diesem Stoff richten sich alle Äquivalente"),
                              ui.button("Entfernen", self.tabelle.entferne), self.warnung, stretch_last=True))
         lay.addWidget(abschnitt("Protokoll"))
         lay.addWidget(self.protokoll)

@@ -128,7 +128,7 @@ def test_spektrum_im_programm_mit_auswertung(w, tmp_path):
     t.cellWidget(1, 0).click()
     nmr = w.messung.inhalt.views[0]
     assert len(nmr.sets) == 1 and nmr.window() is w.messung.inhalt
-    nmr.sets[0].integrals.append([7.0, 7.4])
+    nmr.sets[0].integrals.append([7.0, 7.4, 1.0])
     w._zur_reaktion()
     assert (ablage / kern.NMR_AUSWERTUNG).exists()
 
@@ -138,13 +138,69 @@ def test_spektrum_im_programm_mit_auswertung(w, tmp_path):
     waehle(w, "LJ-001")
     w.analytik.tabelle.cellWidget(1, 0).click()
     satz = w.messung.inhalt.views[0].sets[0]
-    assert [list(x) for x in satz.integrals] == [[7.0, 7.4]] and "umgezogen" in str(satz.spec.path)
+    assert [list(x) for x in satz.integrals] == [[7.0, 7.4, 1.0]] and "umgezogen" in str(satz.spec.path)
     assert w.messung.fehler.isHidden()
     w._zur_reaktion()
 
     (tmp_path / "umgezogen/Experimente/LJ-001/Auswertung" / kern.NMR_AUSWERTUNG).write_text("{kaputt", encoding="utf-8")
     w.analytik.tabelle.cellWidget(1, 0).click()
     assert len(w.messung.inhalt.views[0].sets) == 1 and not w.messung.fehler.isHidden()
+
+
+def test_schritte_zur_auswahl(w):
+    w.neue_reaktion()
+    p = w.protokoll
+    assert p.was.text() == ""
+    for _ in range(2):  # derselbe Schritt geht auch zweimal hintereinander
+        p.auswahl.setCurrentIndex(p.auswahl.findText("Refluxieren"))
+        p.start()
+    p.was.setText("Trocknen")  # eigener Text bleibt, wie er ist
+    p.was.returnPressed.emit()
+    assert [s.text for s in w.e.schritte] == ["Refluxieren", "Refluxieren", "Trocknen"] and p.was.text() == ""
+
+
+def test_mengen_eintragen(w):
+    """Klick ins Feld, Zahl tippen, Enter: wie es der Nutzer macht."""
+    from PySide6 import QtTest
+
+    w.neue_reaktion()
+    t = w.tabelle
+    lang = "4′-[(tert-Butyldimethylsilyl)oxy]-3′-formyl-[1,1′-biphenyl]-4-carbonsäuremethylester"
+    t.setze_ein(Stoff(name=lang * 3, formula="C10H10", density=1.0), kern.EDUKT)
+    t.setze_ein(Stoff(name="B", formula="C5H10"), kern.EDUKT)
+    kurz, hoch = t.topLevelItem(0).child(1), t.topLevelItem(0).child(0)
+    assert t.visualItemRect(hoch).height() > t.visualItemRect(kurz).height()  # umgebrochen statt abgeschnitten
+
+    def tippe(zeile, spalte, text):
+        item = t.topLevelItem(0).child(zeile)
+        t.scrollToItem(item)
+        punkt = t.visualRect(t.indexFromItem(item, spalte)).center()
+        QtTest.QTest.mouseClick(t.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=punkt)
+        feld = next((f for f in t.viewport().findChildren(QtWidgets.QLineEdit) if f.isVisible()), None)
+        if feld:
+            feld.clear()
+            QtTest.QTest.keyClicks(feld, text)
+            QtTest.QTest.keyClick(feld, QtCore.Qt.Key.Key_Return)
+            warte(lambda: t.topLevelItem(0).child(zeile) is not item)  # Tabelle neu aufgebaut
+        return feld is not None
+
+    a, b = t.rows
+    zelle = lambda z, c: t.topLevelItem(0).child(z).text(c)  # noqa: E731
+    assert tippe(0, fenster.MASSE, "1,3") and (a.given, a.value) == ("g", 1.3)  # ohne Einheit: Gramm
+    assert zelle(0, fenster.MENGE) == zelle(1, fenster.MENGE) == "9,99 mmol"  # zweites Edukt: von selbst 1 Äq.
+    assert not tippe(0, fenster.AEQ, "2") and a.ref  # fest
+    tippe(0, fenster.MASSE, "2,6")
+    assert zelle(1, fenster.MASSE) == "1,40 g" and zelle(0, fenster.AEQ).startswith("1,00")
+    tippe(0, fenster.VOLUMEN, "3 mL")
+    assert (a.given, a.value) == ("ml", 3) and zelle(0, fenster.MASSE) == "3,00 g"
+    tippe(1, fenster.MASSE, "1,7")  # tatsächlich zugegeben
+    assert (b.given, b.value) == ("g", 1.7) and zelle(1, fenster.AEQ) == "1,05"
+    tippe(1, fenster.MASSE, "")
+    assert (b.given, b.value) == ("eq", 1.0)
+    zellen = t.itemDelegate()
+    index = t.indexFromItem(t.topLevelItem(0).child(1), fenster.MASSE)
+    zellen.setModelData(QtWidgets.QLineEdit(index.data()), t.model(), index)  # nur angesehen: bleibt berechnet
+    assert b.given == "eq"
 
 
 def test_nmr_spektren_einer_reaktion_gemeinsam(w):
@@ -165,11 +221,11 @@ def test_nmr_spektren_einer_reaktion_gemeinsam(w):
     assert [i.text() for i in v.list.selectedItems()] == ["1H  Rohprodukt"]
     w.messung.rechts.click()
     assert not v.right.isHidden()
-    v.ds.integrals.append([7.0, 7.4])
+    v.ds.integrals.append([7.0, 7.4, 1.0])
     w._zur_reaktion()
 
     v = nmr("ibuprofen_13c")  # andere Messung, dieselbe Auswertung
-    assert v.ds.spec.nucleus == "13C" and [list(x) for x in v.sets[1].integrals] == [[7.0, 7.4]]
+    assert v.ds.spec.nucleus == "13C" and [list(x) for x in v.sets[1].integrals] == [[7.0, 7.4, 1.0]]
     w._zur_reaktion()
 
     # Auswertung je Spektrum aus 0.4 wird übernommen

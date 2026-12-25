@@ -219,4 +219,24 @@ EN: dict[str, str] = {
     "Messungen werden gesucht …": "Searching for measurements…",
     "Die Messungen ließen sich nicht suchen: {fehler}": "Could not search for measurements: {fehler}",
     "Nicht übernommen, weil sich gerade etwas ändert: {namen}": "Not imported because something is still changing: {namen}",
+    # ueberlagern.py
+    "Messungen vergleichen …": "Compare measurements…", "Messungen vergleichen": "Compare measurements",
+    "Mehrere Messungen derselben Art in einem Diagramm, auch aus anderen Reaktionen":
+        "Several measurements of the same kind in one graph, also from other reactions",
+    "Auch aus anderen Reaktionen: Nummer, Name oder Bezeichnung suchen": "Also from other reactions: search number, name or label",
+    "Vergleichen": "Compare",
+    "Mindestens zwei Messungen derselben Art ankreuzen, z. B. zwei IR-Spektren.":
+        "Tick at least two measurements of the same kind, e.g. two IR spectra.",
+    "nicht vergleichbar": "cannot be compared",
+    "NMR-Spektren lassen sich hier nicht vergleichen. Innerhalb einer Reaktion geht es so: ein NMR-Spektrum "
+    "öffnen und in der Liste links mit Strg weitere anklicken.":
+        "NMR spectra cannot be compared here. Within one reaction: open an NMR spectrum and Ctrl-click further ones in the list "
+        "on the left.",
+    "Diese Dateien lassen sich nicht vergleichen: {namen}": "These files cannot be compared: {namen}",
+    "Bitte nur Messungen derselben Art wählen. Angekreuzt sind: {arten}":
+        "Please choose measurements of one kind only. Ticked: {arten}",
+    "Versetzt untereinander": "Offset (stacked)",
+    "Vergleich": "Comparison", "Vergleich: {art}": "Comparison: {art}",
+    "Gezeigt sind die Messdaten selbst, ohne die Bearbeitungen aus der Auswertung. Es wird nichts verändert.":
+        "Shown is the measured data itself, without the edits from the analysis. Nothing is changed.",
 }

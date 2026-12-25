@@ -18,7 +18,7 @@ from peakwerk.app import MODULES, IrView, MainWindow, MsView, NmrView, sniffed
 from peakwerk.mol import core as mol
 from peakwerk.nmr import core
 
-from . import auswertung, sprache
+from . import auswertung, bedingungen, sprache
 from .bericht import BILDER, lade_bild
 from .kern import NMR_AUSWERTUNG
 from .sprache import t
@@ -197,6 +197,11 @@ class Messung(QtWidgets.QWidget):
         self.lay.setSpacing(0)
         self.lay.addLayout(leiste)
         self.lay.addWidget(self.fehler)
+        self.bedingungen = bedingungen.Leiste()
+        self.bedingungen.uebernommen.connect(self._bestaetigt)
+        self.lay.addWidget(self.bedingungen)
+        self.takt = QtCore.QTimer(self, interval=300)  # Felder und Reiter ändern sich auf vielen Wegen
+        self.takt.timeout.connect(self._pruefe)
         self.uhr = QtCore.QTimer(self, interval=5000)
         self.uhr.timeout.connect(self.speichere)
 
@@ -347,10 +352,39 @@ class Messung(QtWidgets.QWidget):
         w.zeige_rechts(isinstance(w.tabs.currentWidget(), (IrView, MsView)))  # sonst zunächst nur Graph und Kennwerte
         self.datei = w.session_path = datei
         w.statusBar().clearMessage()  # Hinweis auf Knöpfe, die es hier nicht gibt
+        self._baue_bedingungen(w, datei if geladen else None)
         w._saved = w._state()  # erst eine Änderung wird gespeichert
-        self.nachtragen = geladen and not fehler and auswertung.fehlt(datei)  # Zeile für den Bericht
+        # Auch nur Angesehenes gehört mit seiner Zeile in den Bericht; ``frage is None``: nur für dessen Bilder geöffnet
+        self.nachtragen = (frage is not None and not nmr and not fehler and any(getattr(v, "path", None) for v in w.views[1:])
+                           and (not datei.exists() or auswertung.fehlt(datei)))
         self.uhr.start()
+        self.takt.start()
         return True
+
+    def _baue_bedingungen(self, w: Auswertung, datei: Path | None) -> None:
+        try:
+            gemerkt = auswertung._lies(datei).get(auswertung.BESTAETIGT, {}) if datei else {}
+        except (OSError, ValueError):
+            gemerkt = {}
+
+        def angefasst() -> None:
+            self.nachtragen = True  # auch ein bestätigter, unveränderter Wert wird gespeichert
+
+        for v in w.views:
+            if not hasattr(v, "stand"):
+                bedingungen.einbauen(v, gemerkt.get(type(v).__name__, {}), angefasst)
+                if hasattr(v, "exp_text"):
+                    bedingungen.neu_rechnen(v)
+        self._pruefe()
+
+    def _pruefe(self) -> None:
+        if isinstance(self.inhalt, Auswertung):
+            self.bedingungen.zeige(self.inhalt.tabs.currentWidget())
+
+    def _bestaetigt(self) -> None:
+        self.nachtragen = True
+        self.speichere()
+        self._pruefe()
 
     def _zeige_nmr(self, w: Auswertung, nmr: list[Path], gewaehlt: Path) -> None:
         """Alle NMR-Messungen der Reaktion in die Liste links, die angeklickte ist ausgewählt."""
@@ -429,6 +463,8 @@ class Messung(QtWidgets.QWidget):
 
     def schliesse(self) -> None:
         self.uhr.stop()
+        self.takt.stop()
+        self.bedingungen.zeige(None)
         self._melde("")
         self.datei = None
         if self.inhalt is not None:

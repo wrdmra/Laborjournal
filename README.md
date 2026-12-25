@@ -61,6 +61,9 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
    und Text für den Experimentalteil blendet **Seitenleiste** ein. Die Struktur des Produkts steht bei NMR schon im
    SMILES-Feld, **Molekül und Signale …** vergleicht sie mit dem Spektrum. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
+   Lösungsmittel, Heizrate und andere **Messbedingungen**, die nicht in der Datei stehen, kommen erst in den Text, wenn sie über dem
+   Diagramm bestätigt sind. **Messungen vergleichen …** legt Messungen derselben Art übereinander, auch aus anderen Reaktionen
+   (NMR nur innerhalb einer Reaktion).
 8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und
    entweder nur die Reaktion oder alles mit Einwaagen, Aufreinigung und Durchführung übernehmen. Ausbeute, Uhrzeiten und Messdaten
    bleiben beim alten Ansatz; übernommene Zeitschritte beginnen mit **Starten**.
@@ -94,6 +97,7 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
 19. **Ganze Arbeit abgeben:** Rechtsklick auf ein Projekt → **Projektbericht** (alle Reaktionen samt Unterprojekten, je
     Reaktion eine neue Seite) oder **Experimentalteil als Word** wie in Abschlussarbeit oder Publikation; diesen gibt es auch
     im **Menü** für eine einzelne Reaktion. Fehlgeschlagene Reaktionen und solche ohne Produkt lässt er aus und nennt sie.
+    **Supporting Information (Spektren) als PDF …** im selben Menü sammelt alle Spektren, nach Stoffnummern sortiert.
 20. **Tastenkürzel** (stehen auch im Menü): **Strg+N** neue Reaktion im aktuellen Projekt, **Strg+F** Suchfeld,
     **Strg+D** duplizieren, **Alt+Links** zurück (Spektrum → Reaktion → Übersicht). **Esc** tut dasselbe, außer beim Tippen
     und im Spektrum (dort schaltet es auf Zoom zurück).

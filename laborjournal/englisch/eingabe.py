@@ -6,6 +6,14 @@ EN: dict[str, str] = {
     "Zeichne ein Molekül oder nur einen Teil davon. „Suchen“ zeigt alle Reaktionen im Journal, in denen es vorkommt.":
         "Draw a molecule or just part of one. “Search” shows every reaction in the notebook that contains it.",
     "Suchen": "Search",
+    "Es ist noch nichts gezeichnet.": "Nothing has been drawn yet.",
+    "So kann es die Struktur nicht geben: Zu viele Bindungen an {atome} (in der Zeichnung rot).\n\n"
+    "Bitte eine Bindung entfernen oder die fehlende Ladung setzen, z. B. N⁺ bei Ammonium. "
+    "Strg+Z nimmt den letzten Schritt zurück.":
+        "This structure is not possible: too many bonds on {atome} (red in the drawing).\n\n"
+        "Please remove a bond or add the missing charge, e.g. N⁺ in ammonium. Ctrl+Z undoes the last step.",
+    "Diese Struktur lässt sich nicht lesen. Strg+Z nimmt den letzten Schritt zurück.":
+        "This structure cannot be read. Ctrl+Z undoes the last step.",
     "Stoff bearbeiten": "Edit compound",
     "leer = wird gesucht": "empty = looked up",
     "z. B. 2,5 – leer = Reinstoff": "e.g. 2.5 – empty = neat compound",

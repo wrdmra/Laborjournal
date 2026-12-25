@@ -14,7 +14,7 @@ from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
 from . import auswertung, dcplatte, kern, reihe, saeule, sprache, umsatz
-from .nummern import AUF, ZU, fett
+from .nummern import AUF, ZU, fett, nummer, schluessel, von
 from .sprache import merke, t
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
@@ -201,6 +201,28 @@ def ausgelassen(e: kern.Experiment) -> str:
     if e.status == kern.STATUS[3]:
         return t("fehlgeschlagen")
     return "" if any(r.role == kern.PRODUKT for r in e.rows) else t("ohne Produkt")
+
+
+# ------------------------------------------------------------------ Supporting Information
+def _produkte(e: kern.Experiment) -> tuple:
+    """Woran man das Produkt einer Reaktion wiedererkennt; ein Produkt ganz ohne Angaben gilt nur für diese Reaktion."""
+    return tuple(sorted(schluessel(r) or e.id for r in e.rows if r.role == kern.PRODUKT))
+
+
+def nach_stoff(journal: kern.Journal, experimente: list[kern.Experiment], sortierung) -> list[tuple[tuple, kern.Experiment]]:
+    """(Produkt, Reaktion) nach Stoffnummer, Stoffe ohne Nummer danach; Reaktionen mit demselben Produkt stehen beieinander.
+    Bei mehreren Produkten zählt die kleinste Nummer."""
+    rang: dict[tuple, tuple] = {}
+    for i, e in enumerate(experimente):
+        nr = [sortierung(n) for r in e.rows if r.role == kern.PRODUKT and (n := nummer(von(journal, e), r))]
+        rang.setdefault(_produkte(e), (0, min(nr), i) if nr else (1, [], i))
+    return sorted(((_produkte(e), e) for e in experimente), key=lambda x: rang[x[0]])
+
+
+def stoffkopf(e: kern.Experiment, nummern: dict | None = None) -> list[tuple]:
+    """Überschrift (Name und Stoffnummer) und Schema über den Spektren eines Stoffs."""
+    namen = t(" und ").join(stoffname(nummern, r) for r in e.rows if r.role == kern.PRODUKT)
+    return [("kopf", namen), ("schema", _schema(e, nummern))]
 
 
 def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str], nummern: dict | None = None) -> list[tuple]:

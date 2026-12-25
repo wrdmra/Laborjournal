@@ -240,3 +240,17 @@ EN: dict[str, str] = {
     "Gezeigt sind die Messdaten selbst, ohne die Bearbeitungen aus der Auswertung. Es wird nichts verändert.":
         "Shown is the measured data itself, without the edits from the analysis. Nothing is changed.",
 }
+
+EN.update({  # bedingungen.py
+    "Lösungsmittel": "Solvent", "Schichtdicke (cm)": "Path length (cm)", "Atmosphäre": "Atmosphere",
+    "Heizrate (K/min)": "Heating rate (K/min)", "Laser (nm)": "Laser (nm)", "Temperatur (°C)": "Temperature (°C)",
+    "Streuwinkel (°)": "Scattering angle (°)", "Wellenlänge (nm)": "Wavelength (nm)", "Viskosität (mPa·s)": "Viscosity (mPa·s)",
+    "Brechungsindex": "Refractive index", "Mikrowellenfrequenz (GHz)": "Microwave frequency (GHz)", "Strahlung": "Radiation",
+    "Bezugselektrode": "Reference electrode", "Vorschub (mV/s)": "Scan rate (mV/s)", "Methode": "Method",
+    "Ionisation": "Ionization", "Ion": "Ion", "Zeiteinheit": "Time unit", "Messbedingungen:": "Measurement conditions:",
+    "Übernehmen": "Apply",
+    "Noch keine Zeile: bitte Messbedingungen bestätigen ({was}).": "No line yet: please confirm the measurement conditions ({was}).",
+    "Nicht bestätigte Voreinstellungen: {was}": "Unconfirmed default settings: {was}",
+    "„{name}“: Die Zeile fehlt im Bericht, bitte beim Spektrum die Messbedingungen bestätigen ({was}).":
+        "“{name}”: its line is missing from the report; please confirm the measurement conditions for the spectrum ({was}).",
+})

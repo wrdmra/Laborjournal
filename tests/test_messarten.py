@@ -125,3 +125,12 @@ def test_epr_kommt_mit_seiner_zweiten_datei(w):  # noqa: F811
     w.neue_reaktion()
     w.haenge_an([DATEN / "epr/CuSO4_001.spc", DATEN / "epr/CuSO4_001.par"])  # beide markiert: trotzdem nur einmal
     assert [p.name for p in w.journal.dateien(w.e)] == ["CuSO4_001.par", "CuSO4_001.spc"]
+
+
+def test_lange_tabelle_wird_zum_erkennen_nur_am_anfang_gelesen(w, tmp_path, monkeypatch):  # noqa: F811
+    datei = tmp_path / "lang.csv"
+    datei.write_text("Time (min),Signal (mAU)\n" + "".join(f"{i / 1000:.3f},{i % 97}\n" for i in range(60000)), encoding="utf-8")
+    probe, groessen = messung.tabelle_view._probe, []
+    monkeypatch.setattr(messung.tabelle_view, "_probe", lambda art, p: groessen.append(p.stat().st_size) or probe(art, p))
+    assert messung.methode(datei).__name__ == "ChromView"
+    assert len(groessen) == 1 and groessen[0] <= messung.ANFANG < datei.stat().st_size

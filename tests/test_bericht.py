@@ -5,7 +5,7 @@ import json
 from PySide6 import QtCore, QtPdf, QtWidgets
 from test_fenster import DATEN, w  # noqa: F401 – Fixture
 
-from laborjournal import auswertung, bericht, fenster, kern
+from laborjournal import auswertung, bericht, fenster, kern, nummern
 from laborjournal.kern import Stoff
 
 IBU = "CC(C)Cc1ccc(cc1)C(C)C(=O)O"
@@ -142,3 +142,50 @@ def test_spektren_als_bild(w, tmp_path):  # noqa: F811
     bilder = auswertung.spektrenbilder(w.journal.dateien(w.e), {}, tmp_path, hinweise, bericht.BILDER)
     assert [t for _, t in bilder] == ["1H  ibuprofen_1h", "aceton.jdx"] and not hinweise
     assert all(QtCore.QFileInfo(str(p)).size() > 5000 for p, _ in bilder) and datei.read_bytes() == vorher
+
+
+def test_supporting_information(w, tmp_path, monkeypatch):  # noqa: F811
+    p = kern.Projekt("Arbeit")
+    w.journal.projekte.append(p)
+
+    def neu(produkt, datei=None, status=None):
+        w.neue_reaktion(p.id)
+        w.tabelle.setze_ein(Stoff(name=produkt, smiles=produkt), kern.PRODUKT)
+        if datei:
+            w.haenge_an([DATEN / datei])
+        if status:
+            w.status.setCurrentIndex(w.status.findData(status))
+        assert w.speichere()
+        return w.e
+
+    # Nummern in natürlicher Reihenfolge, der Stoff ohne Nummer zuletzt; „CCO“ kommt aus zwei Reaktionen
+    neu("CCCCO", "ir/aceton.jdx")  # ohne Nummer
+    neu("CCCO", "ir/aceton.jdx")  # 10
+    neu("CCO", "ir/aceton.jdx")  # 2
+    neu("CO", "ir/aceton.jdx")  # 2a
+    neu("CCO", "ir/aceton.jdx")  # 2
+    neu("CCCCCO")  # ohne Spektrum
+    neu("CCCCCCO", "ir/aceton.jdx", kern.STATUS[3])
+    p.nummern = {nummern.schluessel(Stoff(name=s, smiles=s)): n for s, n in (("CCCO", "10"), ("CCO", "2"), ("CO", "2a"))}
+    es = [w.journal.experimente[f"LJ-00{i}"] for i in range(1, 6)]
+    assert [e.id for _, e in bericht.nach_stoff(w.journal, es, fenster._natuerlich)] == ["LJ-003", "LJ-005", "LJ-004", "LJ-002", "LJ-001"]
+
+    meldungen = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a: meldungen.append(a[2]))
+    monkeypatch.setattr(fenster.QtGui.QDesktopServices, "openUrl", lambda url: True)
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "si.pdf"), ""))
+    w.exportiere("pdf", p, spektren_si=True)
+    doc = QtPdf.QPdfDocument(None)
+    doc.load(str(tmp_path / "si.pdf"))
+    seiten = [doc.getAllText(i).text() for i in range(doc.pageCount())]
+    assert doc.pageCount() == 4 and "Arbeit Supporting Information" in seiten[0]
+    assert "CCO (2)" in seiten[0] and "LJ-003" in seiten[0] and "LJ-005" in seiten[0]
+    assert "CO (2a)" in seiten[1] and "CCCO (10)" in seiten[2] and "CCCCO" in seiten[3]
+    assert "LJ-004" not in seiten[1]  # Reaktionsnummer nur, wenn ein Stoff aus mehreren stammt
+    assert "LJ-006" in meldungen[0] and "ohne Spektrum" in meldungen[0]
+    assert "LJ-007" in meldungen[0] and "fehlgeschlagen" in meldungen[0]
+
+    monkeypatch.setattr(QtWidgets.QProgressDialog, "wasCanceled", lambda _: True)
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "x.pdf"), ""))
+    w.exportiere("pdf", p, spektren_si=True)
+    assert not (tmp_path / "x.pdf").exists()

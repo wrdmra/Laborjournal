@@ -14,7 +14,7 @@ from peakwerk import ansatz
 from peakwerk.fileio import write_text
 
 from . import auswertung, dcplatte, kern, reihe, saeule, sprache, umsatz
-from .nummern import AUF, ZU, fett
+from .nummern import AUF, ZU, fett, nummer, schluessel, von
 from .sprache import merke, t
 
 BREITE = 9638  # Twips zwischen den Seitenrändern von write_docx
@@ -203,6 +203,28 @@ def ausgelassen(e: kern.Experiment) -> str:
     return "" if any(r.role == kern.PRODUKT for r in e.rows) else t("ohne Produkt")
 
 
+# ------------------------------------------------------------------ Supporting Information
+def _produkte(e: kern.Experiment) -> tuple:
+    """Woran man das Produkt einer Reaktion wiedererkennt; ein Produkt ganz ohne Angaben gilt nur für diese Reaktion."""
+    return tuple(sorted(schluessel(r) or e.id for r in e.rows if r.role == kern.PRODUKT))
+
+
+def nach_stoff(journal: kern.Journal, experimente: list[kern.Experiment], sortierung) -> list[tuple[tuple, kern.Experiment]]:
+    """(Produkt, Reaktion) nach Stoffnummer, Stoffe ohne Nummer danach; Reaktionen mit demselben Produkt stehen beieinander.
+    Bei mehreren Produkten zählt die kleinste Nummer."""
+    rang: dict[tuple, tuple] = {}
+    for i, e in enumerate(experimente):
+        nr = [sortierung(n) for r in e.rows if r.role == kern.PRODUKT and (n := nummer(von(journal, e), r))]
+        rang.setdefault(_produkte(e), (0, min(nr), i) if nr else (1, [], i))
+    return sorted(((_produkte(e), e) for e in experimente), key=lambda x: rang[x[0]])
+
+
+def stoffkopf(e: kern.Experiment, nummern: dict | None = None) -> list[tuple]:
+    """Überschrift (Name und Stoffnummer) und Schema über den Spektren eines Stoffs."""
+    namen = t(" und ").join(stoffname(nummern, r) for r in e.rows if r.role == kern.PRODUKT)
+    return [("kopf", namen), ("schema", _schema(e, nummern))]
+
+
 def experimentalteil(e: kern.Experiment, dateien: list[Path], hinweise: list[str], nummern: dict | None = None) -> list[tuple]:
     """Eine Reaktion wie in einer Arbeit: Produkt, Schema, Einsatz, Durchführung (unverändert), Ausbeute, Analytik, Literatur."""
     paare = list(zip(e.rows, kern.rechne(e.rows).rows))
@@ -259,17 +281,30 @@ def _schema(e: kern.Experiment, nummern: dict | None = None) -> str:
         return ""
 
 
-def _schema_png(svg: str, ziel: Path) -> tuple[int, int] | None:
-    """Schema als PNG mit vierfacher Auflösung (scharf im Druck); Größe in Bildpunkten bei 100 % oder ``None``
-    ohne Schema."""
+def _schema_bild(svg: str):
+    """Schema mit vierfacher Auflösung (scharf im Druck) als ``QImage`` oder ``None`` ohne Schema."""
+    import numpy as np
     from PySide6 import QtGui
     from peakwerk.ansatz_view import scheme_image
 
     if not svg:
         return None
     bild = scheme_image(svg, 4)
-    if bild.isGrayscale():  # gleiches Bild, dreimal so schnell gespeichert: im Projektbericht kommen sonst viele Sekunden zusammen
-        bild = bild.convertToFormat(QtGui.QImage.Format.Format_Grayscale8)
+    # in Grau dreimal so schnell gespeichert; über numpy bildgleich zu convertToFormat, aber in einem Drittel der Zeit
+    punkte = np.frombuffer(bild.constBits(), np.uint8).reshape(bild.height(), bild.width(), 4)
+    grau = punkte[..., 0]
+    if np.array_equal(grau, punkte[..., 1]) and np.array_equal(grau, punkte[..., 2]):
+        neu = QtGui.QImage(grau.tobytes(), bild.width(), bild.height(), bild.width(), QtGui.QImage.Format.Format_Grayscale8).copy()
+        neu.setDotsPerMeterX(bild.dotsPerMeterX())
+        neu.setDotsPerMeterY(bild.dotsPerMeterY())
+        return neu
+    return bild
+
+
+def _schema_png(svg: str, ziel: Path) -> tuple[int, int] | None:
+    """Schema als PNG; Größe in Bildpunkten bei 100 % oder ``None`` ohne Schema."""
+    if (bild := _schema_bild(svg)) is None:
+        return None
     if not bild.save(str(ziel), "PNG"):
         raise OSError(t("Bild konnte nicht gespeichert werden: {datei}", datei=ziel))
     return bild.width() // 4, bild.height() // 4
@@ -355,12 +390,18 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
     w.setResolution(96)
     w.setPageMargins(QtCore.QMarginsF(18, 16, 18, 16), QtGui.QPageLayout.Unit.Millimeter)
     breite, hoehe = w.width(), w.height()
-    doc = QtGui.QTextDocument()
-    doc.documentLayout().setPaintDevice(w)  # Schriftgrößen wie auf dem Papier, nicht wie am Bildschirm
-    doc.setDefaultFont(QtGui.QFont("Arial", 10))
-    teile, neue_seite, bilder, linien = [], False, 0, False
+    # Jeder Seitenumbruch beginnt ein eigenes Textdokument: ein einziges über alle Reaktionen umzubrechen und zu zeichnen
+    # dauerte bei 150 Reaktionen dreimal so lang
+    abschnitte: list[list[tuple]] = [[]]
+    for stueck in b:
+        if stueck[0] == "seite":
+            abschnitte.append([])
+        else:
+            abschnitte[-1].append(stueck)
+    abschnitte = [a for a in abschnitte if a]
+    ebenen, bilder = {"titel": 1, "abschnitt": 1, "produkt": 3, "kopf": 2}, 0
 
-    def bild(img, b_px: float, h_px: float) -> str:
+    def bild(doc, img, b_px: float, h_px: float) -> str:
         nonlocal bilder
         bilder += 1
         doc.addResource(QtGui.QTextDocument.ResourceType.ImageResource, QtCore.QUrl(f"bild{bilder}"), img)
@@ -370,15 +411,23 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
     def text(inhalt: str) -> str:
         return html.escape(inhalt).replace("\n", "<br>").replace(AUF, "<b>").replace(ZU, "</b>")
 
-    with tempfile.TemporaryDirectory() as tmp:
-        for art, *args in b:
-            if art == "seite":
-                neue_seite = True
-            elif art in ("titel", "abschnitt", "produkt", "kopf"):
-                h = {"titel": 1, "abschnitt": 1, "produkt": 3, "kopf": 2}[art]
-                stil = " style='page-break-before:always'" if neue_seite else ""
-                teile.append(f"<h{h}{stil}>{text(args[0])}</h{h}>")
-                neue_seite = False
+    maler = QtGui.QPainter(w)
+    maler.setRenderHint(QtGui.QPainter.RenderHint.LosslessImageRendering)
+    ctx = QtGui.QAbstractTextDocumentLayout.PaintContext()
+    ctx.palette.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor("black"))  # auch im dunklen Modus
+    for nr, abschnitt in enumerate(abschnitte):
+        doc = QtGui.QTextDocument()
+        doc.documentLayout().setPaintDevice(w)  # Schriftgrößen wie auf dem Papier, nicht wie am Bildschirm
+        doc.setDefaultFont(QtGui.QFont("Arial", 10))
+        # Ab dem zweiten Abschnitt steht eine Leerseite davor, die nicht gedruckt wird: nur nach einem Umbruch in Qt behält die
+        # Überschrift denselben Abstand zum Seitenanfang wie in einem durchgehenden Dokument
+        leerseite = bool(nr) and abschnitt[0][0] in ebenen
+        teile, linien = ["<p>.</p>"] if leerseite else [], False
+        for art, *args in abschnitt:
+            if art in ebenen:
+                h = ebenen[art]
+                umbruch = " style='page-break-before:always'" if leerseite and len(teile) == 1 else ""
+                teile.append(f"<h{h}{umbruch}>{text(args[0])}</h{h}>")
             elif art == "text":
                 teile.append(f"<p style='white-space:pre-wrap'>{text(args[0])}</p>")
             elif art == "tabelle":
@@ -393,43 +442,38 @@ def schreibe_pdf(b: list[tuple], ziel: Path) -> None:
                 if not img.isNull():
                     # Spektren auf volle Breite, Fotos höchstens 83 mm hoch wie in Word
                     k = (breite - 10) / img.width() if len(args) > 2 else min(1, 314 / img.height())
-                    teile.append(f"<p>{bild(img, img.width() * k, img.height() * k)}<br>{text(args[1])}</p>")
+                    teile.append(f"<p>{bild(doc, img, img.width() * k, img.height() * k)}<br>{text(args[1])}</p>")
             elif art == "platte":
                 img = dcplatte.bild(args[0])
-                teile.append(f"<p>{bild(img, img.width() / 4, img.height() / 4)}<br>{text(args[1])}</p>")
+                teile.append(f"<p>{bild(doc, img, img.width() / 4, img.height() / 4)}<br>{text(args[1])}</p>")
             elif art == "linien":
                 linien = True
             elif art == "schema":
-                png = Path(tmp) / "schema.png"
-                if groesse := _schema_png(args[0], png):
-                    teile.append(f"<p>{bild(QtGui.QImage(str(png)), *groesse)}</p>")
+                if (img := _schema_bild(args[0])) is not None:
+                    teile.append(f"<p>{bild(doc, img, img.width() // 4, img.height() // 4)}</p>")
         doc.setDefaultStyleSheet("h2 { margin-top: 16px; }")
         doc.setHtml("".join(teile))
-    doc.setPageSize(QtCore.QSizeF(breite, hoehe))
-    _ueberschriften_mitnehmen(doc, hoehe)
-    maler = QtGui.QPainter(w)
-    maler.setRenderHint(QtGui.QPainter.RenderHint.LosslessImageRendering)
-    ctx = QtGui.QAbstractTextDocumentLayout.PaintContext()
-    ctx.palette.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor("black"))  # auch im dunklen Modus
-    for seite in range(doc.pageCount()):
-        if seite:
-            w.newPage()
-        maler.save()
-        maler.translate(0, -seite * hoehe)
-        ctx.clip = QtCore.QRectF(0, seite * hoehe, breite, hoehe)
-        maler.setClipRect(ctx.clip)
-        doc.documentLayout().draw(maler, ctx)
-        maler.restore()
-    if linien:  # Schreiblinien im Abstand von 8 mm bis zum Seitenende
-        abstand = 8 / 25.4 * w.resolution()
-        y = doc.documentLayout().blockBoundingRect(doc.lastBlock()).bottom() % hoehe + abstand
-        if y + 2 * abstand > hoehe:
-            w.newPage()
-            y = abstand
-        maler.setPen(QtGui.QPen(QtGui.QColor("#999999"), 1))
-        while y <= hoehe:
-            maler.drawLine(QtCore.QPointF(0, y), QtCore.QPointF(breite, y))
-            y += abstand
+        doc.setPageSize(QtCore.QSizeF(breite, hoehe))
+        _ueberschriften_mitnehmen(doc, hoehe)
+        for seite in range(leerseite, doc.pageCount()):
+            if nr or seite:
+                w.newPage()
+            maler.save()
+            maler.translate(0, -seite * hoehe)
+            ctx.clip = QtCore.QRectF(0, seite * hoehe, breite, hoehe)
+            maler.setClipRect(ctx.clip)
+            doc.documentLayout().draw(maler, ctx)
+            maler.restore()
+        if linien:  # Schreiblinien im Abstand von 8 mm bis zum Seitenende
+            abstand = 8 / 25.4 * w.resolution()
+            y = doc.documentLayout().blockBoundingRect(doc.lastBlock()).bottom() % hoehe + abstand
+            if y + 2 * abstand > hoehe:
+                w.newPage()
+                y = abstand
+            maler.setPen(QtGui.QPen(QtGui.QColor("#999999"), 1))
+            while y <= hoehe:
+                maler.drawLine(QtCore.QPointF(0, y), QtCore.QPointF(breite, y))
+                y += abstand
     maler.end()
     del w
     if not datei.commit():

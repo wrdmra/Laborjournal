@@ -8,6 +8,7 @@ import functools
 import gc
 import json
 import shutil
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -37,6 +38,7 @@ KNOEPFE = {  # de
 
 
 STRUKTUREN = {".mol", ".sdf"}
+ANFANG = 200_000  # Bytes
 
 
 class KeineMessung(ValueError):
@@ -67,13 +69,25 @@ def methode(pfad: Path, frage=None) -> type | None:
             return tabelle_view.views()[passt["method"]]
     name = regel["named"] or {".xy": "xrd", ".dpt": "ir"}.get(pfad.suffix.lower())
     klar = regel["width"] <= 2 or name in (*tabelle.MULTI, "thermal", "cv") or pfad.suffix.lower() == ".xy"  # .xy: 3. Spalte = Fehler
-    if name and klar and tabelle_view._probe(name, pfad):
+    if name and klar and _lesbar(name, pfad):
         return tabelle_view.views()[name]
     if (regel := frage and frage(pfad, text, tabelle.guess(text))) is None:
         return None
     tabelle.remember(pfad, regel)
     tabelle_view._persist()
     return tabelle_view.views()[regel["method"]]
+
+
+def _lesbar(art: str, pfad: Path) -> bool:
+    """Liest der Leser dieser Art die Datei? Bei langen Dateien genügt dafür der Anfang: die Ansicht liest sie gleich ganz,
+    zweimal dauerte spürbar länger. shortcut: ein Fehler erst weiter hinten meldet dann die Ansicht, statt nach der Art zu fragen."""
+    if pfad.suffix.lower() != ".xlsx" and pfad.stat().st_size > 2 * ANFANG:
+        with pfad.open("rb") as f, tempfile.TemporaryDirectory() as tmp:
+            kopf = Path(tmp) / pfad.name
+            kopf.write_bytes(f.read(ANFANG).rpartition(b"\n")[0])
+            if tabelle_view._probe(art, kopf):
+                return True
+    return tabelle_view._probe(art, pfad)
 
 
 def ist_nmr(p: Path) -> bool:

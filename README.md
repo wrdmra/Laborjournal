@@ -55,7 +55,10 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
    Sublimation, Sonstige), die passenden Angaben und eine Bemerkung eintragen. Beim Wechsel der Art bleibt Eingetragenes erhalten.
 7. **Analytik:** Messdateien oder Bruker-Ordner ablegen oder über **Ordner hinzufügen …** wählen, mehrere auf einmal mit
    Strg oder Umschalt. Ein Klick zeigt das Spektrum, PDF oder Bild direkt im
-   Laborjournal. Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
+   Laborjournal: NMR, IR, Raman, MS, UV/Vis, Fluoreszenz, Lebensdauer, CD, HPLC/GC, TGA/DSC, PXRD, CV, EPR, DLS, Kristallstrukturen
+   (CIF, SHELX) und Molfiles, als Gerätedatei oder Tabelle (CSV, TXT, Excel). Zu sehen sind zunächst Graph und Kennwerte. Sagt die Überschrift
+   einer Tabelle nicht, was gemessen wurde, fragt das Programm einmal nach der Methode. Notizen und unbekannte Formate öffnet Windows.
+   Alle NMR-Spektren der Reaktion (¹H, ¹³C, 2D …) stehen dabei zusammen links in der Liste. Verarbeitung
    und Text für den Experimentalteil blendet **Seitenleiste** ein. Die Struktur des Produkts steht bei NMR schon im
    SMILES-Feld, **Molekül und Signale …** vergleicht sie mit dem Spektrum. Peaks, Integrale und Zuordnungen werden bei der Reaktion gespeichert, die Rohdaten nicht verändert.
 8. **Duplizieren …** (oben oder per Rechtsklick auf die Reaktion) legt einen neuen Ansatz an: Ordner wählen und

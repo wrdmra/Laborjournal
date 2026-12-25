@@ -1483,7 +1483,8 @@ class Analytik(QtWidgets.QWidget):
                         ui.button(t("Erwartete Massen …"), self.massen.emit, t("Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse")))
         knoepfe.addStretch(1)
         lay.addLayout(knoepfe)
-        lay.addWidget(ui.muted(t("Oder Dateien hierher ziehen (sie werden ins Journal kopiert).")))
+        lay.addWidget(ui.muted(t("Oder Dateien hierher ziehen (sie werden ins Journal kopiert). Ein Klick zeigt NMR, IR, Raman, MS, UV/Vis, "
+                                 "Fluoreszenz, Lebensdauer, CD, HPLC/GC, TGA/DSC, PXRD, CV, EPR, DLS, Kristallstrukturen, PDF und Bilder.")))
         lay.addWidget(self.tabelle)
         lay.addWidget(self.bilder)
 
@@ -3125,20 +3126,28 @@ class Hauptfenster(QtWidgets.QMainWindow):
     def oeffne_datei(self, p: Path) -> None:
         self.melde("")
         if p.suffix.lower() in EXTERN:
-            if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p))):
-                self.melde(t("„{name}“ ließ sich nicht öffnen.", name=p.name))
+            self._oeffne_extern(p)
             return
-        if self.messung is None:
-            from .messung import Messung
+        from .messung import KeineMessung, Messung
 
+        if self.messung is None:
             self.messung = Messung()
             self.messung.zurueck.connect(self._zur_reaktion)
             self.seiten.addWidget(self.messung)
         self.seiten.setCurrentWidget(self.messung)
         produkt = next((s.smiles for s in self.e.rows if s.role == kern.PRODUKT and s.smiles), "")
-        if not self.messung.oeffne(p, self.e.analysen, produkt):
+        try:
+            offen = self.messung.oeffne(p, self.e.analysen, produkt)
+        except KeineMessung:
+            offen = False
+            self._oeffne_extern(p)
+        if not offen:
             self.seiten.setCurrentIndex(1)
         self.klicksperre.starte()
+
+    def _oeffne_extern(self, p: Path) -> None:
+        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p))):
+            self.melde(t("„{name}“ ließ sich nicht öffnen.", name=p.name))
 
     def _zur_reaktion(self) -> None:
         if self.messung.speichere() or QtWidgets.QMessageBox.question(

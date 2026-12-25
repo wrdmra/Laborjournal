@@ -73,6 +73,8 @@ EN: dict[str, str] = {
     "„{name}“: Auswertung nicht lesbar ({fehler}).": "“{name}”: analysis file cannot be read ({fehler}).",
     "„{name}“: Für die Zeile im Bericht das Spektrum einmal öffnen und mit „Zurück“ schließen.":
         "“{name}”: to get its line into the report, open the spectrum once and close it with “Back”.",
+    "„{name}“: Für das Bild im Bericht die Messung einmal öffnen und ihre Art wählen.":
+        "“{name}”: for the image in the report, open the measurement once and choose its type.",
     "„{name}“: kein Bild möglich ({fehler}).": "“{name}”: no image possible ({fehler}).",
 
     # Syntheseweg

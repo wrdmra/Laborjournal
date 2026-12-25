@@ -130,13 +130,13 @@ def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
 def spektrenbilder(dateien: list[Path], analysen: dict[str, str], ordner: Path, hinweise: list[str],
                    nicht: set[str]) -> list[tuple[Path, str]]:
     """Jedes Spektrum mit seiner gespeicherten Auswertung als PNG (nur das Diagramm). ``nicht``: Endungen ohne Spektrum."""
-    from PySide6 import QtCore, QtWidgets
+    from PySide6 import QtCore, QtGui, QtWidgets
     from peakwerk import abbildung, i18n
 
-    from .messung import Messung, ist_nmr
+    from .messung import STRUKTUREN, KeineMessung, Messung, ist_nmr
 
     nmr = [p for p in dateien if ist_nmr(p)]
-    andere = [p for p in dateien if p not in nmr and p.suffix.lower() not in nicht]
+    andere = [p for p in dateien if p not in nmr and p.suffix.lower() not in nicht | STRUKTUREN]
     if not (nmr or andere):
         return []
     # Achsen in der Sprache des Berichts; Peakwerks Fenster stellte beim Aufbau sonst seine eigene ein
@@ -156,14 +156,21 @@ def spektrenbilder(dateien: list[Path], analysen: dict[str, str], ordner: Path, 
             plot.setFixedSize(*(round(mm * stil.einheit / 25.4) for mm in (stil.breite, stil.hoehe)))
             for _ in range(2):  # erst die neue Größe, dann die Beschriftung dazu
                 QtWidgets.QApplication.processEvents()
-            item = plot.ci if hasattr(plot, "ci") else plot.getPlotItem()
             ziel = ordner / f"spektrum-{len(list(ordner.glob('spektrum-*.png'))) + 1}.png"
-            ziel.write_bytes(abbildung.rendern([item], stil, "png"))
+            if hasattr(plot, "getPlotItem") or hasattr(plot, "ci"):
+                ziel.write_bytes(abbildung.rendern([plot.ci if hasattr(plot, "ci") else plot.getPlotItem()], stil, "png"))
+            else:  # Kristallstruktur: gezeichnet, kein Diagramm
+                bild = QtGui.QImage(plot.size() * 3, QtGui.QImage.Format.Format_RGB32)
+                bild.setDevicePixelRatio(3)
+                bild.fill(QtCore.Qt.GlobalColor.white)
+                plot.render(bild)
+                bild.save(str(ziel))
             out.append((ziel, titel))
 
         for p in nmr[:1] + andere:  # die NMR-Spektren einer Reaktion öffnen sich gemeinsam
             try:
-                if not m.oeffne(p, analysen):
+                if not m.oeffne(p, analysen, fragen=False):
+                    hinweise.append(t("„{name}“: Für das Bild im Bericht die Messung einmal öffnen und ihre Art wählen.", name=p.name))
                     continue
                 m.uhr.stop()  # nur ansehen, nichts speichern
                 if p in nmr:
@@ -173,6 +180,8 @@ def spektrenbilder(dateien: list[Path], analysen: dict[str, str], ordner: Path, 
                         male(v.panel2d.center if v.center.currentIndex() == 1 else v.plot, v.list.item(i).text())
                 else:
                     male(m.inhalt.tabs.currentWidget().plot, analysen.get(p.name) or p.name)
+            except KeineMessung:
+                continue
             except Exception as err:  # noqa: BLE001 – z. B. eine Datei ohne Spektrum
                 hinweise.append(t("„{name}“: kein Bild möglich ({fehler}).", name=p.name, fehler=err))
         m.schliesse()

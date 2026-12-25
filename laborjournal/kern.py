@@ -5,6 +5,7 @@ Messdateien, ``Auswertung/`` mit Peaks, Integralen usw. und ``Verlauf/`` mit fr�
 
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import re
@@ -619,6 +620,10 @@ def _markiere(korb: Path, e: Experiment, **mehr) -> None:
         write_text(korb / MARKE, json.dumps({"zeit": jetzt(), "angelegt": e.angelegt, **mehr}, ensure_ascii=False))
 
 
+# EPR-Messungen bestehen aus zwei gleichnamigen Dateien; eine allein ist nicht lesbar
+BEGLEITER = {".spc": ".par", ".par": ".spc", ".dsc": ".dta", ".dta": ".dsc"}
+
+
 def freier_name(ziel_dir: Path, name: str, ordner: bool) -> Path:
     """``ziel_dir / name``, bei Bedarf mit „(2)“ …: nie etwas überschreiben."""
     ziel, n = ziel_dir / name, 2
@@ -807,8 +812,16 @@ class Journal:
         ziel_dir.mkdir(exist_ok=True)
         # Bruker nennt seine Ordner nur „1“, „10“ …: Probenname davor
         name = f"{quelle.parent.name}_{quelle.name}" if quelle.is_dir() and quelle.name.isdigit() else quelle.name
+        partner = BEGLEITER.get(quelle.suffix.lower()) if quelle.is_file() else None
+        if partner:  # kam schon mit der anderen Hälfte
+            for p in ziel_dir.iterdir():
+                if p.is_file() and p.suffix.lower() == quelle.suffix.lower() and filecmp.cmp(p, quelle, shallow=False):
+                    return p
         ziel = freier_name(ziel_dir, name, quelle.is_dir())
         (shutil.copytree if quelle.is_dir() else shutil.copy2)(quelle, ziel)
+        for p in quelle.parent.iterdir() if partner else ():
+            if p.stem.lower() == quelle.stem.lower() and p.suffix.lower() == partner and not (zweite := ziel.with_suffix(p.suffix)).exists():
+                shutil.copy2(p, zweite)
         return ziel
 
     def entferne_datei(self, e: Experiment, datei: Path) -> None:

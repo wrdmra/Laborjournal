@@ -269,7 +269,11 @@ EN: dict[str, str] = {
     "Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage": "Copied photo or screenshot from the clipboard",
     "Erwartete Massen …": "Expected masses…",
     "Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse": "Exact masses of the products and comparison with an HRMS mass",
-    "Oder Dateien hierher ziehen (sie werden ins Journal kopiert).": "Or drag files here (they are copied into the notebook).",
+    "Oder Dateien hierher ziehen (sie werden ins Journal kopiert). Ein Klick zeigt NMR, IR, Raman, MS, UV/Vis, "
+    "Fluoreszenz, Lebensdauer, CD, HPLC/GC, TGA/DSC, PXRD, CV, EPR, DLS, Kristallstrukturen, PDF und Bilder.":
+        "Or drag files here (they are copied into the notebook). A click shows NMR, IR, Raman, MS, UV/Vis, fluorescence, "
+        "lifetime, CD, HPLC/GC, TGA/DSC, PXRD, CV, EPR, DLS, crystal structures, PDFs and images.",
+    "„{name}“ lässt sich nicht anzeigen (keine lesbare Strukturdatei).": "“{name}” cannot be displayed (not a readable structure file).",
     "Messdaten hinzufügen": "Add measurement data",
     "Messordner hinzufügen – mehrere mit Strg oder Umschalt markieren": "Add data folders – select several with Ctrl or Shift",
     "Hinzufügen": "Add",

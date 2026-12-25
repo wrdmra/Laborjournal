@@ -13,8 +13,9 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from peakwerk import app as peakwerk_app
-from peakwerk import ordner, session, tabelle, ui
-from peakwerk.app import MODULES, MainWindow, NmrView, sniffed
+from peakwerk import ordner, session, tabelle, tabelle_view, ui
+from peakwerk.app import MODULES, IrView, MainWindow, MsView, NmrView, sniffed
+from peakwerk.mol import core as mol
 from peakwerk.nmr import core
 
 from . import auswertung, sprache
@@ -33,6 +34,46 @@ KNOEPFE = {  # de
     "Referenz abziehen (Differenz)", "Referenz laden …", "MassBank aus Molekül-Reiter", "Referenz entfernen",  # de
     "Zur Kalibriergeraden hinzufügen", "λabs und A(λex) aus UV/Vis-Reiter", "Aus Fluoreszenz übernehmen",  # de
     "Als PXRD-Referenz verwenden"}  # de
+
+
+STRUKTUREN = {".mol", ".sdf"}
+
+
+class KeineMessung(ValueError):
+    """Notizen, Excel ohne Messwerte, unbekanntes Geräteformat: gehört ins zugehörige Windows-Programm."""
+
+
+def methode(pfad: Path, frage=None) -> type | None:
+    """Ansicht, die diese Datei zeigt; ``None``, wenn die Zuordnung einer Tabelle abgebrochen wurde. Vorher bestimmt, damit nur
+    diese eine Ansicht aufgebaut wird. ``frage(pfad, zeilen, regel)``: Regel für eine Tabelle, deren Art unklar ist, oder ``None``."""
+    if regel := tabelle.lookup(pfad):
+        return tabelle_view.views()[regel["method"]]
+    if pfad.suffix.lower() not in tabelle.SUFFIXES or sniffed(pfad):
+        art = MainWindow._target(None, pfad, None)
+        if art is NmrView:  # NMR ist da schon aussortiert, so heißt hier nur noch das Unbekannte
+            raise KeineMessung(pfad.name)
+        return art
+    try:
+        text = tabelle.lines(pfad)
+        regel = tabelle.guess(text)
+        punkte = len(tabelle.columns(text, {**regel, "y": regel["y"][:1], "xunit": "", "yunit": ""})[1])
+    except (OSError, ValueError, IndexError) as e:
+        raise KeineMessung(pfad.name) from e
+    if punkte < (2 if regel["named"] else 10):  # einzelne Zahlen in einer Notiz
+        raise KeineMessung(pfad.name)
+    for vorlage in tabelle_view.templates():
+        if passt := tabelle.from_template(text, vorlage):
+            tabelle.remember(pfad, passt)
+            return tabelle_view.views()[passt["method"]]
+    name = regel["named"] or {".xy": "xrd", ".dpt": "ir"}.get(pfad.suffix.lower())
+    klar = regel["width"] <= 2 or name in (*tabelle.MULTI, "thermal", "cv") or pfad.suffix.lower() == ".xy"  # .xy: 3. Spalte = Fehler
+    if name and klar and tabelle_view._probe(name, pfad):
+        return tabelle_view.views()[name]
+    if (regel := frage and frage(pfad, text, regel)) is None:
+        return None
+    tabelle.remember(pfad, regel)
+    tabelle_view._persist()
+    return tabelle_view.views()[regel["method"]]
 
 
 def ist_nmr(p: Path) -> bool:
@@ -159,21 +200,24 @@ class Messung(QtWidgets.QWidget):
         self.uhr = QtCore.QTimer(self, interval=5000)
         self.uhr.timeout.connect(self.speichere)
 
-    def oeffne(self, pfad: Path, bezeichnungen: dict[str, str], smiles: str = "") -> bool:
-        """``False``, wenn die Zuordnung einer Tabelle abgebrochen wurde. NMR-Messungen der Reaktion öffnen sich gemeinsam;
+    def oeffne(self, pfad: Path, bezeichnungen: dict[str, str], smiles: str = "", fragen: bool = True) -> bool:
+        """``False``, wenn die Zuordnung einer Tabelle abgebrochen wurde (``fragen=False``: gar nicht erst fragen) oder die Datei
+        unlesbar ist, ``KeineMessung``, wenn es keine Messdatei ist. NMR-Messungen der Reaktion öffnen sich gemeinsam;
         ``smiles``: Struktur des Produkts für den Vergleich mit dem Spektrum."""
         self.schliesse()
         self.bezeichnungen = bezeichnungen
         self.titel.setText(" – ".join(x for x in (bezeichnungen.get(pfad.name), pfad.name) if x))
         endung = pfad.suffix.lower()
         for knopf in (self.bild, self.rechts):
-            knopf.setVisible(endung not in BILDER | {".pdf"})
+            knopf.setVisible(endung not in BILDER | STRUKTUREN | {".pdf"})
         if endung == ".pdf":
             self._setze(self._pdf(pfad))
         elif endung in BILDER:
             self._setze(self._bild(pfad))
+        elif endung in STRUKTUREN:
+            self._setze(self._struktur(pfad))
         else:
-            return self._spektrum(pfad.resolve(), smiles)
+            return self._spektrum(pfad.resolve(), smiles, self._frage if fragen else None)
         return True
 
     def _setze(self, w: QtWidgets.QWidget) -> None:
@@ -208,26 +252,54 @@ class Messung(QtWidgets.QWidget):
         w.setWidget(bild)
         return w
 
+    def _struktur(self, pfad: Path) -> QtWidgets.QWidget:
+        """Erstes Molekül der Datei, gezeichnet wie überall im Journal."""
+        from .fenster import strukturbild
+
+        w = QtWidgets.QLabel(alignment=QtCore.Qt.AlignmentFlag.AlignCenter)
+        try:
+            m = mol.parse_local(tabelle.decode(pfad.read_bytes()).split("$$$$")[0], "molfile")
+            w.setPixmap(strukturbild(m.smiles, 700, 500))
+        except (OSError, ValueError):
+            self._melde(t("„{name}“ lässt sich nicht anzeigen (keine lesbare Strukturdatei).", name=pfad.name))
+        return w
+
+    def _frage(self, pfad: Path, text: list[str], regel: dict) -> dict | None:
+        """Welche Messung ist das? Peakwerks Dialog mit Vorschau, schon mit der wahrscheinlichsten Art vorbelegt."""
+        d = tabelle_view.TableDialog(self, pfad, text, regel)
+        ja = d.exec() == QtWidgets.QDialog.DialogCode.Accepted
+        regel = d.rez if ja else None
+        if ja and d.keep.isChecked():
+            neu = tabelle.template(text, regel)
+            tabelle_view._store_templates([x for x in tabelle_view.templates() if x["sig"] != neu["sig"]] + [neu])
+        d.deleteLater()
+        return regel
+
     @staticmethod
-    def _methoden(pfad: Path, nmr: bool, datei: Path) -> set[type] | None:
-        """Reiter, die diese Messung braucht; ``None``, wenn das vorher nicht feststeht (Tabellen, gemischte Ordner)."""
-        if not nmr and (pfad.is_dir() or pfad.suffix.lower() in tabelle.SUFFIXES):
-            return None
-        methoden = {NmrView if nmr else MainWindow._target(None, pfad, None)}
+    def _gespeicherte(datei: Path) -> set[type]:
+        """Reiter, zu denen die gespeicherte Auswertung etwas enthält."""
         try:
             d = json.loads(datei.read_text(encoding="utf-8")) if datei.exists() else {}
-            return methoden | {MODULES[i] for i, k in session.KEYS.items() if i and (d.get(k) or {}).get("path")}
+            return {MODULES[i] for i, k in session.KEYS.items() if i and (d.get(k) or {}).get("path")}
         except (OSError, ValueError, AttributeError):  # beschädigt, wird gleich gemeldet
-            return methoden
+            return set()
 
-    def _spektrum(self, pfad: Path, smiles: str) -> bool:
+    def _spektrum(self, pfad: Path, smiles: str, frage) -> bool:
         experiment = pfad.parents[1]  # …/LJ-001/Daten/<Messung>
         ablage = experiment / "Auswertung"
         nmr = [p for p in sorted(pfad.parent.iterdir()) if ist_nmr(p)] if ist_nmr(pfad) else []
         datei = ablage / (NMR_AUSWERTUNG if nmr else f"{pfad.name}.aprog")
         if nmr and not datei.exists():
             self._fasse_zusammen([ablage / f"{p.name}.aprog" for p in nmr], datei)
-        methoden = self._methoden(pfad, bool(nmr), datei)
+        methoden, art = self._gespeicherte(datei), None
+        if nmr:
+            methoden.add(NmrView)
+        elif pfad.is_dir():  # gemischter Ordner: was darin steckt, zeigt erst die Fundliste
+            methoden = None
+        elif not methoden:
+            if (art := methode(pfad, frage)) is None:
+                return False
+            methoden = {art}
         w = Auswertung(methoden)
         self._setze(w)
         geladen, fehler = False, []
@@ -245,6 +317,11 @@ class Messung(QtWidgets.QWidget):
             if not geladen:
                 datei.unlink()
                 w.deleteLater()
+                if art is None and not nmr and pfad.is_file():
+                    if (art := methode(pfad, frage)) is None:
+                        self.schliesse()
+                        return False
+                    methoden = {art}
                 w = Auswertung(methoden)
                 self._setze(w)
         if nmr:
@@ -253,10 +330,18 @@ class Messung(QtWidgets.QWidget):
             if smiles and not feld.text().strip():  # eine selbst eingetragene Struktur bleibt
                 feld.setText(smiles)
                 w.views[0]._struct_changed()
-        elif not geladen and w.open_path(pfad) is False:
-            self.schliesse()
-            return False
-        w.zeige_rechts(not nmr)
+        elif not geladen:
+            if art is None:
+                offen = w.open_path(pfad) is not False
+            else:
+                w._leave_start()
+                v = w._show(art)
+                v.open_path(pfad)
+                offen = v.path is not None  # sonst hat die Ansicht den Lesefehler schon gemeldet
+            if not offen:
+                self.schliesse()
+                return False
+        w.zeige_rechts(isinstance(w.tabs.currentWidget(), (IrView, MsView)))  # sonst zunächst nur Graph und Kennwerte
         self.datei = w.session_path = datei
         w.statusBar().clearMessage()  # Hinweis auf Knöpfe, die es hier nicht gibt
         w._saved = w._state()  # erst eine Änderung wird gespeichert

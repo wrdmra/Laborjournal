@@ -10,11 +10,13 @@ from pathlib import Path
 
 from peakwerk.fileio import write_text
 
-from . import sprache
+from . import bedingungen, sprache
 from .kern import NMR_AUSWERTUNG
 from .sprache import t
 
 SCHLUESSEL = "experimentalzeile"
+BESTAETIGT = "bestaetigt"  # vom Menschen bestätigte Messbedingungen je Ansicht
+UNBESTAETIGT = "unbestaetigt"  # Bedingungen, ohne die es noch keine Zeile gibt
 
 
 def _lies(datei: Path) -> dict:
@@ -25,27 +27,33 @@ def _lies(datei: Path) -> dict:
 
 
 def fehlt(datei: Path) -> bool:
-    """Auswertung aus einer früheren Version, noch ohne abgelegte Zeile."""
+    """Auswertung aus einer früheren Version: ohne abgelegte Zeile oder ohne Angabe, was bestätigt ist."""
     try:
         d = _lies(datei)
     except (OSError, ValueError):
         return False
-    return not d.get("nmr") and SCHLUESSEL not in d
+    return not d.get("nmr") and (SCHLUESSEL not in d or BESTAETIGT not in d)
 
 
 def ablegen(w, datei: Path) -> None:
     """Fertige Zeilen der aufgebauten Reiter in die eben gespeicherte Auswertung schreiben."""
     if datei.name == NMR_AUSWERTUNG:
         return
-    zeilen = []
+    zeilen, bestaetigt, fehlen = [], {}, []
     for v in w.views[1:]:
         if hasattr(v, "stand") or not getattr(v, "path", None):  # Platzhalter oder nichts geladen
             continue
-        if hasattr(v, "exp_line"):
+        if hasattr(v, "bestaetigt"):
+            zeile, brauche = bedingungen.berichtszeile(v)
+            zeilen.append(zeile)
+            fehlen += brauche
+            bestaetigt[type(v).__name__] = v.bestaetigt
+        elif hasattr(v, "exp_line"):
             zeilen.append(v.exp_line())
-        elif hasattr(v, "ea_line"):  # MS
-            zeilen += [v.line(), v.ea_line() if v._ea_found() else ""]
-    write_text(datei, json.dumps({**_lies(datei), SCHLUESSEL: [z for z in zeilen if z]}, ensure_ascii=False, indent=1))
+        if hasattr(v, "ea_line"):  # MS
+            zeilen.append(v.ea_line() if v._ea_found() else "")
+    write_text(datei, json.dumps({**_lies(datei), SCHLUESSEL: [z for z in zeilen if z], BESTAETIGT: bestaetigt,
+                                  UNBESTAETIGT: fehlen}, ensure_ascii=False, indent=1))
 
 
 def lade_spektrum(pfad: Path, eintrag: dict):
@@ -119,8 +127,11 @@ def zeilen(dateien: list[Path], hinweise: list[str]) -> list[str]:
             continue
         if d.get("nmr"):
             continue
-        if SCHLUESSEL in d:
+        if SCHLUESSEL in d and (BESTAETIGT in d or not bedingungen.alte_zeile_unsicher(d)):
             andere += d[SCHLUESSEL]
+            if d.get(UNBESTAETIGT):
+                hinweise.append(t("„{name}“: Die Zeile fehlt im Bericht, bitte beim Spektrum die Messbedingungen bestätigen ({was}).",
+                                  name=p.name, was=", ".join(map(t, d[UNBESTAETIGT]))))
         else:
             hinweise.append(t("„{name}“: Für die Zeile im Bericht das Spektrum einmal öffnen und mit „Zurück“ schließen.", name=p.name))
     reihenfolge = lambda z: 0 if z.startswith("¹H") else 1 if z.startswith("¹³C") else 2  # noqa: E731

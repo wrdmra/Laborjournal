@@ -128,7 +128,7 @@ def test_spektrum_im_programm_mit_auswertung(w, tmp_path):
     assert w.messung.inhalt.tabs.currentWidget().path.name == "aceton.jdx" and w.messung.inhalt.isVisible()
     w._zur_reaktion()
     ablage = w.journal.ordner / "Experimente/LJ-001/Auswertung"
-    assert w.seiten.currentIndex() == 1 and not ablage.exists()  # nur angesehen: nichts zu speichern
+    assert w.seiten.currentIndex() == 1 and [p.name for p in ablage.iterdir()] == ["aceton.jdx.aprog"]  # auch nur angesehen: für den Bericht
 
     t.cellWidget(1, 0).click()
     nmr = w.messung.inhalt.views[0]

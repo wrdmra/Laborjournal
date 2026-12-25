@@ -200,7 +200,7 @@ EN: dict[str, str] = {
     "Ausgelassen:\n{liste}": "Left out:\n{liste}",
     "fehlgeschlagen": "failed",
     "ohne Produkt": "no product",
-    "Bericht erstellen": "Create report",
+    "Bericht erstellen": "Create report", "Bericht wird erstellt …": "Creating report…",
     "Weiter": "Continue",
     "Spektren als Bild mit in den Bericht": "Include spectra as images in the report",
     "{titel} Experimentalteil": "{titel} experimental section",

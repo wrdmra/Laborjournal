@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import html
 import importlib
 import json
@@ -80,6 +81,16 @@ def fetch_text(url: str) -> str:
                 raise
         time.sleep(pause)
     return lookup.fetch_text(url)
+
+
+@functools.lru_cache(maxsize=300)
+def _vorschau(pfad: Path, _stand: int) -> QtGui.QImage:
+    return bericht.lade_bild(pfad, 340, 256)
+
+
+def vorschau(pfad: Path) -> QtGui.QImage:
+    """Kleines Bild eines Fotos; gemerkt, denn große Fotos zu verkleinern dauert je 0,1 s und fiel bei jedem Öffnen an."""
+    return _vorschau(pfad, pfad.stat().st_mtime_ns)
 
 
 def melde(parent, fehler) -> None:
@@ -2518,7 +2529,6 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.suche.selectAll()
 
     def zurueck(self) -> None:
-        """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg, Ergebnistabelle → Übersicht."""
         """Alt+Links (und Esc): Messung → Reaktion → Übersicht; Vergleich, Syntheseweg, Abgabe → Übersicht."""
         self.setFocus()
         if self.seiten.currentWidget() is self.messung:
@@ -2677,7 +2687,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         m.addSeparator()
         for text, endung in (("Word", "docx"), ("PDF", "pdf"), ("Markdown", "md")):
             m.addAction(t("Projektbericht als {format} …", format=text), lambda _=False, x=endung: self.exportiere(x, p))
-        m.addAction("Experimentalteil als Word …", lambda: self.exportiere("docx", p, experimentalteil=True))
+        m.addAction(t("Experimentalteil als Word …"), lambda: self.exportiere("docx", p, experimentalteil=True))
         m.exec(self.liste.viewport().mapToGlobal(punkt))
 
     # -------------------------------------------------------------- Stoffnummern
@@ -2999,7 +3009,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         streifen = self.analytik.bilder
         streifen.clear()
         for p in dateien:
-            if p.suffix.lower() in bericht.BILDER and not (bild := bericht.lade_bild(p, 340, 256)).isNull():
+            if p.suffix.lower() in bericht.BILDER and not (bild := vorschau(p)).isNull():
                 titel = self.e.analysen.get(p.name) or p.stem
                 pixmap = QtGui.QPixmap.fromImage(bild)
                 pixmap.setDevicePixelRatio(2)
@@ -3279,12 +3289,20 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if (ziel := self._zieldatei(self._in_berichtssprache(dateiname), endung)) is None:
             return
         hinweise: list[str] = []
+        # Spektrenbilder brauchen je etwa 1 s: zeigen, wie weit es ist, und solange keine Klicks ins Fenster lassen
+        stand = QtWidgets.QProgressDialog(t("Bericht wird erstellt …"), t("Abbrechen"), 0, len(reihe) + 1, self)
+        stand.setWindowTitle("Laborjournal")
+        stand.setWindowModality(Qt.WindowModality.WindowModal)
+        stand.setMinimumDuration(500)
 
         def erstelle() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 b = [("titel", projekt.name)] if projekt else []
                 vorher = ""
-                for unter, e in reihe:
+                for i, (unter, e) in enumerate(reihe):
+                    stand.setValue(i)
+                    if stand.wasCanceled():
+                        return
                     dateien, eigene = j.dateien(e), []
                     if projekt and not experimentalteil and e is not reihe[0][1]:
                         b.append(("seite",))
@@ -3301,7 +3319,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
                             bilder = auswertung.spektrenbilder(dateien, e.analysen, ordner, eigene, ohne_bild)
                         b += bericht.bloecke(e, dateien, eigene, bilder, nummern.von(j, e))
                     hinweise.extend(f"{e.id}: {h}" for h in eigene)
-                bericht.schreibe(b, ziel)
+                stand.setValue(len(reihe))
+                if not stand.wasCanceled():
+                    bericht.schreibe(b, ziel)
 
         QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -3311,6 +3331,11 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
+            abgebrochen = stand.wasCanceled()
+            stand.close()  # gilt für Qt als Abbruch, darum vorher nachsehen
+            stand.deleteLater()
+        if abgebrochen:
+            return
         meldung = ([t("Ausgelassen:\n{liste}", liste="\n".join(weg))] if weg else []) + hinweise
         if meldung:
             QtWidgets.QMessageBox.information(self, t("Bericht gespeichert"), "\n\n".join(meldung))

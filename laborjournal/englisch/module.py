@@ -197,4 +197,26 @@ EN: dict[str, str] = {
         "On the iPhone, choose Settings → Camera → Formats → Most Compatible; new photos will then be saved as JPG.",
     "Gezeigt sind die neuesten {n} von {alle} Fotos.": "Showing the newest {n} of {alle} photos.",
     "Anderer Ordner …": "Other folder…", "1 Foto übernehmen": "Import 1 photo", "{n} Fotos übernehmen": "Import {n} photos",
+    # geraete.py
+    "Kristallstruktur": "Crystal structure", "Tabelle": "Table", "Spektrum": "Spectrum",
+    "Messungen übernehmen": "Import measurements", "Name": "Name", "Zeit": "Time", "Ort": "Location", "Art": "Type",
+    "{art}, {n} Experimente": "{art}, {n} experiments", "{name} (schon im Journal)": "{name} (already in notebook)",
+    "Anklicken, was zu dieser Reaktion gehört. Es wird kopiert, die Ordner der Geräte bleiben unverändert.":
+        "Click what belongs to this reaction. It is copied; the instrument folders stay unchanged.",
+    "Zurzeit nicht erreichbar: {ordner}": "Cannot be reached at the moment: {ordner}",
+    "Noch nicht dabei, weil gerade erst geschrieben: {n}. In ein paar Minuten noch einmal nachsehen.":
+        "Not yet listed because only just written: {n}. Look again in a few minutes.",
+    "Sehr viele Dateien: Es wurde nicht alles durchgesehen. Bitte einen Unterordner wählen.":
+        "Very many files: not everything was searched. Please choose a subfolder.",
+    "Keine Messungen gefunden.": "No measurements found.",
+    "Gezeigt sind die neuesten {n} von {alle} Messungen.": "Showing the newest {n} of {alle} measurements.",
+    "Ordner hinzufügen …": "Add folder…", "Nicht mehr überwachen: {ordner}": "Stop watching: {ordner}", "Ordner": "Folders",
+    "1 Messung übernehmen": "Import 1 measurement", "{n} Messungen übernehmen": "Import {n} measurements",
+    "Messungen vom Gerät …": "From instruments…",
+    "Neue Dateien aus den Ordnern übernehmen, in denen die Messgeräte ablegen": "Import new files from the folders your instruments save to",
+    "Neue Messungen ({neu}) …": "New measurements ({neu})…",
+    "Ordner wählen, in dem ein Messgerät seine Dateien ablegt": "Choose a folder that an instrument saves its files to",
+    "Messungen werden gesucht …": "Searching for measurements…",
+    "Die Messungen ließen sich nicht suchen: {fehler}": "Could not search for measurements: {fehler}",
+    "Nicht übernommen, weil sich gerade etwas ändert: {namen}": "Not imported because something is still changing: {namen}",
 }

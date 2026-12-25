@@ -22,7 +22,7 @@ from peakwerk import ansatz, lookup, style, ui
 from peakwerk.ansatz_view import parse_number
 from peakwerk.mol import core as mol
 
-from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, kern, massen, nummern, papierkorb, planen, reihe, saeule, sprache, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
+from . import __version__, abgabe, auswerten, auswertung, bericht, dcplatte, fotos, geraete, kern, massen, nummern, papierkorb, planen, reihe, saeule, sprache, stoffdaten, suche, syntheseseite, syntheseweg, update, vergleich
 from .filter import Kriterien, pruefung, worte
 from .filterdialog import FilterDialog
 from .kern import Experiment, Journal, Schritt, Stoff
@@ -1466,6 +1466,7 @@ class Analytik(QtWidgets.QWidget):
     abgelegt = QtCore.Signal(list)
     einfuegen = QtCore.Signal()
     handy = QtCore.Signal()
+    messgeraete = QtCore.Signal()
     massen = QtCore.Signal()
     KLEIN = QtCore.QSize(170, 128)
 
@@ -1487,12 +1488,16 @@ class Analytik(QtWidgets.QWidget):
                                             resizeMode=QtWidgets.QListView.ResizeMode.Adjust, verticalScrollBarPolicy=Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.bilder.setAcceptDrops(False)
         self.handyfotos = ui.button(t("Handyfotos …"), self.handy.emit, t("Neue Fotos aus einem Cloud-Ordner übernehmen, in den dein Handy hochlädt"))
+        self.messungen = ui.button(t("Messungen vom Gerät …"), self.messgeraete.emit,
+                                   t("Neue Dateien aus den Ordnern übernehmen, in denen die Messgeräte ablegen"))
         knoepfe = zeile(ui.button(t("Datei hinzufügen …"), self._dateien),
                         ui.button(t("Ordner hinzufügen …"), self._ordner, t("z. B. ein Bruker-Experiment")),
                         ui.button(t("Bild einfügen"), self.einfuegen.emit, t("Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage")),
-                        self.handyfotos,
                         ui.button(t("Erwartete Massen …"), self.massen.emit, t("Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse")))
         knoepfe.addStretch(1)
+        neues = zeile(self.messungen, self.handyfotos)  # was von außen neu dazugekommen ist
+        neues.addStretch(1)
+        lay.addLayout(neues)
         lay.addLayout(knoepfe)
         lay.addWidget(ui.muted(t("Oder Dateien hierher ziehen (sie werden ins Journal kopiert). Ein Klick zeigt NMR, IR, Raman, MS, UV/Vis, "
                                  "Fluoreszenz, Lebensdauer, CD, HPLC/GC, TGA/DSC, PXRD, CV, EPR, DLS, Kristallstrukturen, PDF und Bilder.")))
@@ -2010,6 +2015,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.einfuegen.connect(self.fuege_bild_ein)
         self.analytik.handy.connect(self.zeige_handyfotos)
         self.analytik.massen.connect(self.zeige_massen)
+        self.analytik.messgeraete.connect(self.zeige_messungen)
         self.text.bild.connect(self.fuege_bild_ein)
         self.text.dateien.connect(self.haenge_an)
         self.bausteine.meldung.connect(self.melde)
@@ -2031,6 +2037,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self._fotosuche = self._fotosuche_nochmal = False
         self.fotouhr = QtCore.QTimer(self, interval=60_000)
         self.fotouhr.timeout.connect(self._suche_fotos)
+        self._geraetesuche = self._geraetesuche_nochmal = False
+        self.fotouhr.timeout.connect(self._suche_geraete)
         self.fotouhr.start()
         self.backupuhr = QtCore.QTimer(self, interval=3_600_000)
         self.backupuhr.timeout.connect(self.backup_wenn_faellig)
@@ -3019,6 +3027,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.passe_an()
         self.auswerten.zeige(self.e, dateien)
         self._suche_fotos()
+        self._suche_geraete()
 
     def _fotoordner(self) -> Path | None:
         text = einstellungen().value("fotoordner", "")
@@ -3073,6 +3082,73 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self.haenge_an(d.pfade())
         elif d.anderer_ordner and self._waehle_fotoordner():
             self.zeige_handyfotos()
+        d.deleteLater()
+
+    # -------------------------------------------------------------- Messgeräte
+    def _geraeteordner(self) -> list[Path]:
+        return [Path(x) for x in einstellungen().value("geraeteordner", "").split("\n") if x]
+
+    def _merke_geraeteordner(self, ordner: list[Path]) -> None:
+        einstellungen().setValue("geraeteordner", "\n".join(map(str, ordner)))
+        self._suche_geraete()
+
+    def _suche_geraete(self) -> None:
+        """Im Hintergrund zählen, wie viele neue Messungen es gibt; steht dann auf dem Knopf."""
+        ordner = self._geraeteordner()
+        if self._geraetesuche:
+            self._geraetesuche_nochmal = True
+        elif self.e is not None and ordner:
+            self._geraetesuche, journal = True, self.journal.ordner
+            ui.background(self, lambda: geraete.suche(ordner, journal), self._geraete_da)
+        elif not ordner:
+            self.analytik.messungen.setText(t("Messungen vom Gerät …"))
+
+    def _geraete_da(self, fund) -> None:
+        self._geraetesuche = False
+        neu = 0 if isinstance(fund, Exception) else fund.neu
+        if self.analytik.messungen.isEnabled():  # sonst sucht gerade der Klick
+            self.analytik.messungen.setText(t("Neue Messungen ({neu}) …", neu=neu) if neu else t("Messungen vom Gerät …"))
+        if self._geraetesuche_nochmal:
+            self._geraetesuche_nochmal = False
+            self._suche_geraete()
+
+    def _neuer_geraeteordner(self) -> bool:
+        ordner = QtWidgets.QFileDialog.getExistingDirectory(
+            self, t("Ordner wählen, in dem ein Messgerät seine Dateien ablegt"), str(Path.home()))
+        if not ordner:
+            return False
+        self._merke_geraeteordner(list(dict.fromkeys([*self._geraeteordner(), Path(ordner)])))
+        return True
+
+    def zeige_messungen(self) -> None:
+        if not self._geraeteordner() and not self._neuer_geraeteordner():
+            return
+        e, journal, ordner = self.e, self.journal.ordner, self._geraeteordner()
+        self.analytik.messungen.setEnabled(False)
+        self.analytik.messungen.setText(t("Messungen werden gesucht …"))
+        ui.background(self, lambda: geraete.suche(ordner, journal), lambda fund: self._waehle_messungen(e, ordner, fund))
+
+    def _waehle_messungen(self, e: Experiment, ordner: list[Path], fund) -> None:
+        self.analytik.messungen.setEnabled(True)
+        self.analytik.messungen.setText(t("Messungen vom Gerät …"))
+        self._suche_geraete()
+        if e is not self.e or self.seiten.currentIndex() != 1:  # inzwischen woanders
+            return
+        if isinstance(fund, Exception):
+            self.melde(t("Die Messungen ließen sich nicht suchen: {fehler}", fehler=fund))
+            return
+        d = geraete.Dialog(self, fund, ordner)
+        if d.exec():
+            gewaehlt = d.gewaehlte()
+            fertig = [m for m in gewaehlt if geraete.unveraendert(m)]
+            self.haenge_an([m.pfad for m in fertig])
+            if len(fertig) < len(gewaehlt):
+                self.melde(t("Nicht übernommen, weil sich gerade etwas ändert: {namen}",
+                             namen=", ".join(m.pfad.name for m in gewaehlt if m not in fertig)))
+        elif d.entfernen:
+            self._merke_geraeteordner([p for p in ordner if p != d.entfernen])
+        elif d.neuer_ordner and self._neuer_geraeteordner():
+            self.zeige_messungen()
         d.deleteLater()
 
     def zeige_massen(self) -> None:

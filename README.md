@@ -128,28 +128,33 @@ Danach aktualisiert sich das Programm selbst: Beim Start fragt es bei GitHub nac
     Bilder → Eigene Aufnahmen). Der Knopf nennt, wie viele Fotos der letzten 24 Stunden noch nicht im Journal sind; Fotos
     anklicken und übernehmen kopiert sie in die offene Reaktion. Am iPhone unter Einstellungen → Kamera → Formate „Maximale
     Kompatibilität“ wählen, HEIC-Bilder lassen sich nicht anzeigen.
-29. **Fertig zum Abgeben? …** (Rechtsklick auf ein Projekt): eine Zeile je Reaktion samt Unterprojekten mit
+29. **Messungen vom Gerät …** (bei der Analytik): beim ersten Mal den Ordner wählen, in dem ein Messgerät seine Dateien ablegt
+    (Netzlaufwerk, OneDrive); unter **Ordner** lassen sich weitere hinzufügen und entfernen. Der Knopf nennt, wie viele
+    Messungen der letzten 24 Stunden noch nicht im Journal sind; anklicken und übernehmen kopiert sie in die offene Reaktion.
+    Ein NMR-Probenordner erscheint als eine Messung. Was in den letzten zwei Minuten geschrieben wurde, kommt erst danach.
+    Die Ordner der Geräte werden nie verändert.
+30. **Fertig zum Abgeben? …** (Rechtsklick auf ein Projekt): eine Zeile je Reaktion samt Unterprojekten mit
     Produktstruktur, Ausbeute, ¹H- und ¹³C-NMR, HRMS, IR, Schmelzpunkt und Durchführung: **✓** vorhanden, **✗ fehlt**
     oder **nicht ausgewertet** (Datei da, aber nichts gespeichert). Ein PDF mit „HRMS“, „1H-NMR“ usw. im Namen zählt als vorhanden. IR zählt nicht für „vollständig“; bei Ölen und
     Flüssigkeiten wird kein Schmelzpunkt verlangt, bei unbekanntem Aussehen steht „fehlt?“. Fehlgeschlagene Reaktionen
     zählen nicht mit. **Nur unvollständige zeigen** blendet den Rest aus, ein Klick auf eine Zeile öffnet die Reaktion.
-30. **Erwartete Massen …** (bei der Analytik) zeigt für jedes Produkt die exakten Massen [M+H]+, [M+Na]+, [M+K]+,
+31. **Erwartete Massen …** (bei der Analytik) zeigt für jedes Produkt die exakten Massen [M+H]+, [M+Na]+, [M+K]+,
     [M+NH4]+, [M−H]− und M auf vier Nachkommastellen; ein Klick auf die Zeile kopiert die Zahl. Unter **Gefundene Masse**
     sagt das Fenster, zu welchem Ion sie passt (bis 5 ppm) und ob das noch ein Edukt ist. Bei Salzen und Komplexen
     zählt der größte Teil. Nichts davon wird gespeichert oder steht im Bericht.
-31. **Stoffnummern …** (Rechtsklick auf ein Projekt): Edukte und Produkte der ganzen Arbeit (oberstes Projekt mit allen
+32. **Stoffnummern …** (Rechtsklick auf ein Projekt): Edukte und Produkte der ganzen Arbeit (oberstes Projekt mit allen
     Unterprojekten) bekommen Nummern wie 1, 2, 3a, S1 oder rac-4. **Automatisch nummerieren** füllt nur leere Felder, in
     der Reihenfolge der Synthese; ein leeres Feld beim Speichern heißt keine Nummer. Gleiche Struktur ist gleicher Stoff,
     auch unter anderem Namen (ohne Struktur zählen Formel und Name); wird die Struktur geändert, ist die Nummer neu zu
     vergeben. Die Nummern stehen in Schemata und Berichten, die Suche findet eine genaue Nummer. Eine einzelne Reaktion in
     einer anderen Arbeit übernimmt die dortigen Nummern; ein verschobenes Projekt nimmt seine Nummern mit, soweit frei.
-32. **Ansatz planen …** (Rechtsklick auf eine Reaktion): Benötigte Menge Produkt (z. B. „500 mg“ oder „2 mmol“) und erwartete
+33. **Ansatz planen …** (Rechtsklick auf eine Reaktion): Benötigte Menge Produkt (z. B. „500 mg“ oder „2 mmol“) und erwartete
     Ausbeute eingeben, die neuen Einwaagen erscheinen sofort (Lösungsmittel mit, Äquivalente, Mol-%, Lösungen und Gehalt
     stimmen). Der Vorschlag für die Ausbeute kommt aus dieser Reaktion oder der besten ähnlichen und wird benannt; gibt es
     keine, bleibt das Feld leer. Gibt es Vorstufen (Syntheseweg), stehen die Stufen untereinander, jede mit eigener Ausbeute;
     mit dem Haken lässt sich eine Stufe auslassen, wenn das Zwischenprodukt schon da ist. Es werden höchstens 10 Stufen geplant.
     **Anlegen** erzeugt je Stufe eine neue geplante Reaktion im Projekt der Vorlage; die Vorlagen bleiben unverändert.
-33. **Filter …** (neben der Struktursuche) sucht nach Eigenschaften, z. B. alle Reaktionen mit Pd-Katalysator und ab 70 %
+34. **Filter …** (neben der Struktursuche) sucht nach Eigenschaften, z. B. alle Reaktionen mit Pd-Katalysator und ab 70 %
     Ausbeute: Ausbeute, NMR-Umsatz, enthaltener Stoff oder Element (mit Rolle), Temperatur, Datum. Alles Ausgefüllte muss
     zutreffen, die Trefferzahl steht gleich im Fenster; zusammen mit Suchfeld, Status und Struktursuche. Bei mehreren
     Produkten genügt eines. Ohne Angabe (z. B. keine Ausbeute) ist eine Reaktion kein Treffer. Bei der Temperatur zählt jede
@@ -181,6 +186,6 @@ python -m laborjournal
 pytest
 ```
 
-`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `filter.py` Suche nach Eigenschaften (Dialog: `filterdialog.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `abgabe.py` „Fertig zum Abgeben?“, `massen.py` erwartete Massen, `nummern.py` Stoffnummern, `planen.py` Ansatz planen, `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
+`kern.py` Daten und Ablage, `papierkorb.py` Zurückholen, `stoffdaten.py` Stoffdaten von PubChem, `suche.py` Struktursuche und Vergleich (Seite: `vergleich.py`), `filter.py` Suche nach Eigenschaften (Dialog: `filterdialog.py`), `umsatz.py` und `passt.py` Auswerten (Oberfläche: `auswerten.py`), `syntheseweg.py` (Seite: `syntheseseite.py`), `abgabe.py` „Fertig zum Abgeben?“, `massen.py` erwartete Massen, `nummern.py` Stoffnummern, `planen.py` Ansatz planen, `bericht.py` Export, `dcplatte.py` DC-Platte, `saeule.py` Säule, `reihe.py` Versuchsreihen, `fotos.py` Handyfotos, `geraete.py` Messordner, `update.py` Aktualisierung, `fenster.py` Oberfläche, `messung.py` Spektren. Peakwerk liegt als Submodul mit festem Stand in
 `vendor/peakwerk`; dort nichts ändern. Release: Version in
 `laborjournal/__init__.py` erhöhen und in `main` übernehmen; veröffentlicht wird dann von selbst.

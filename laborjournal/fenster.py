@@ -64,6 +64,12 @@ EditorDialog QToolButton { padding: 1px; }
 EXTERN = {".tif", ".tiff", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".zip", ".md", ".heic"}
 
 
+def _messbar(p: Path) -> bool:
+    """Könnte eine Messung mit Kurve sein (für „Messungen vergleichen“); am Namen erkannt, ohne die Datei zu lesen."""
+    return p.suffix.lower() not in bericht.BILDER | EXTERN | {".pdf", ".mol", ".sdf"}
+
+
+
 def einstellungen() -> QtCore.QSettings:
     return QtCore.QSettings(QtCore.QSettings.defaultFormat(), QtCore.QSettings.Scope.UserScope, "laborjournal", "laborjournal")
 
@@ -1467,6 +1473,7 @@ class Analytik(QtWidgets.QWidget):
     einfuegen = QtCore.Signal()
     handy = QtCore.Signal()
     massen = QtCore.Signal()
+    vergleichen = QtCore.Signal()
     KLEIN = QtCore.QSize(170, 128)
 
     def __init__(self) -> None:
@@ -1492,6 +1499,9 @@ class Analytik(QtWidgets.QWidget):
                         ui.button(t("Bild einfügen"), self.einfuegen.emit, t("Kopiertes Foto oder Bildschirmfoto aus der Zwischenablage")),
                         self.handyfotos,
                         ui.button(t("Erwartete Massen …"), self.massen.emit, t("Exakte Massen der Produkte und Vergleich mit einer HRMS-Masse")))
+        self.vergleich_knopf = ui.button(t("Messungen vergleichen …"), self.vergleichen.emit,
+                                         t("Mehrere Messungen derselben Art in einem Diagramm, auch aus anderen Reaktionen"))
+        knoepfe.addWidget(self.vergleich_knopf)
         knoepfe.addStretch(1)
         lay.addLayout(knoepfe)
         lay.addWidget(ui.muted(t("Oder Dateien hierher ziehen (sie werden ins Journal kopiert). Ein Klick zeigt NMR, IR, Raman, MS, UV/Vis, "
@@ -2010,6 +2020,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.analytik.einfuegen.connect(self.fuege_bild_ein)
         self.analytik.handy.connect(self.zeige_handyfotos)
         self.analytik.massen.connect(self.zeige_massen)
+        self.analytik.vergleichen.connect(self.vergleiche_messungen)
         self.text.bild.connect(self.fuege_bild_ein)
         self.text.dateien.connect(self.haenge_an)
         self.bausteine.meldung.connect(self.melde)
@@ -3017,6 +3028,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
                 item.setData(Qt.ItemDataRole.UserRole, p)
                 item.setToolTip(t("{titel} – Klick zeigt das Foto groß", titel=titel))
         self.analytik.passe_an()
+        self.analytik.vergleich_knopf.setVisible(any(map(_messbar, dateien)))
         self.auswerten.zeige(self.e, dateien)
         self._suche_fotos()
 
@@ -3124,7 +3136,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             self._geaendert()
             QtCore.QTimer.singleShot(0, self, self._zeige_dateien)
 
-    def lade_vor(self, module=("scipy.stats", "scipy.signal", "nmrglue", "pyqtgraph", "peakwerk.app", "laborjournal.messung")) -> None:
+    def lade_vor(self, module=("scipy.stats", "scipy.signal", "nmrglue", "pyqtgraph", "peakwerk.app", "laborjournal.messung", "laborjournal.ueberlagern")) -> None:
         """Bausteine der Spektrenansicht kurz nach dem Start in kleinen Portionen laden, damit auch das erste Spektrum
         schnell aufgeht. Nicht in einem Nebenfaden: dort hing der erste numpy-Import."""
         if QtWidgets.QApplication.activeModalWidget() is None:
@@ -3138,13 +3150,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if p.suffix.lower() in EXTERN:
             self._oeffne_extern(p)
             return
-        from .messung import KeineMessung, Messung
+        from .messung import KeineMessung
 
-        if self.messung is None:
-            self.messung = Messung()
-            self.messung.zurueck.connect(self._zur_reaktion)
-            self.seiten.addWidget(self.messung)
-        self.seiten.setCurrentWidget(self.messung)
+        self.seiten.setCurrentWidget(self._messseite())
         produkt = next((s.smiles for s in self.e.rows if s.role == kern.PRODUKT and s.smiles), "")
         try:
             offen = self.messung.oeffne(p, self.e.analysen, produkt)
@@ -3154,6 +3162,27 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if not offen:
             self.seiten.setCurrentIndex(1)
         self.klicksperre.starte()
+
+    def _messseite(self):
+        from .messung import Messung
+
+        if self.messung is None:
+            self.messung = Messung()
+            self.messung.zurueck.connect(self._zur_reaktion)
+            self.seiten.addWidget(self.messung)
+        return self.messung
+
+    def vergleiche_messungen(self) -> None:
+        from . import ueberlagern
+
+        self.melde("")
+        d = ueberlagern.Auswahl(self, self.journal, self.e, _messbar)
+        if d.exec():
+            seite = self._messseite()
+            ueberlagern.zeige(seite, d)
+            self.seiten.setCurrentWidget(seite)
+            self.klicksperre.starte()
+        d.deleteLater()
 
     def _oeffne_extern(self, p: Path) -> None:
         if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(p))):

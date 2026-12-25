@@ -262,11 +262,14 @@ def _schema(e: kern.Experiment, nummern: dict | None = None) -> str:
 def _schema_png(svg: str, ziel: Path) -> tuple[int, int] | None:
     """Schema als PNG mit vierfacher Auflösung (scharf im Druck); Größe in Bildpunkten bei 100 % oder ``None``
     ohne Schema."""
+    from PySide6 import QtGui
     from peakwerk.ansatz_view import scheme_image
 
     if not svg:
         return None
     bild = scheme_image(svg, 4)
+    if bild.isGrayscale():  # gleiches Bild, dreimal so schnell gespeichert: im Projektbericht kommen sonst viele Sekunden zusammen
+        bild = bild.convertToFormat(QtGui.QImage.Format.Format_Grayscale8)
     if not bild.save(str(ziel), "PNG"):
         raise OSError(t("Bild konnte nicht gespeichert werden: {datei}", datei=ziel))
     return bild.width() // 4, bild.height() // 4

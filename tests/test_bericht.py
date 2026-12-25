@@ -115,6 +115,23 @@ def test_projektbericht_als_pdf_word_markdown(w, tmp_path, monkeypatch):  # noqa
     w.exportiere("docx", p, experimentalteil=True)
     assert "LJ-002 Ohne Produkt (ohne Produkt)" in meldungen[0] and (tmp_path / "x.docx").exists()
 
+    # „Abbrechen“ in der Fortschrittsanzeige: nichts geschrieben, nichts geöffnet
+    monkeypatch.setattr(QtWidgets.QProgressDialog, "wasCanceled", lambda _: True)
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "y.docx"), ""))
+    monkeypatch.setattr(fenster.QtGui.QDesktopServices, "openUrl", lambda url: 1 / 0)
+    w.exportiere("docx", p)
+    assert not (tmp_path / "y.docx").exists() and QtWidgets.QApplication.overrideCursor() is None
+
+
+def test_schemabild_bleibt_beim_schnellen_speichern_gleich(w, tmp_path):  # noqa: F811
+    from peakwerk.ansatz_view import scheme_image
+
+    ansatz_ibu(w)
+    svg = w.e.schema({})
+    bericht._schema_png(svg, tmp_path / "s.png")
+    original = scheme_image(svg, 4)
+    assert fenster.QtGui.QImage(str(tmp_path / "s.png")).convertToFormat(original.format()) == original
+
 
 def test_spektren_als_bild(w, tmp_path):  # noqa: F811
     ansatz_ibu(w)

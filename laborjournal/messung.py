@@ -55,8 +55,8 @@ def methode(pfad: Path, frage=None) -> type | None:
         return art
     try:
         text = tabelle.lines(pfad)
-        regel = tabelle.guess(text)
-        punkte = len(tabelle.columns(text, {**regel, "y": regel["y"][:1], "xunit": "", "yunit": ""})[1])
+        regel = tabelle.guess(text[:2000])  # Art und Spalten stehen oben, lange Chromatogramme ganz zu raten dauert Sekunden
+        punkte = len(tabelle.columns(text[:2000], {**regel, "y": regel["y"][:1], "xunit": "", "yunit": ""})[1])
     except (OSError, ValueError, IndexError) as e:
         raise KeineMessung(pfad.name) from e
     if punkte < (2 if regel["named"] else 10):  # einzelne Zahlen in einer Notiz
@@ -69,7 +69,7 @@ def methode(pfad: Path, frage=None) -> type | None:
     klar = regel["width"] <= 2 or name in (*tabelle.MULTI, "thermal", "cv") or pfad.suffix.lower() == ".xy"  # .xy: 3. Spalte = Fehler
     if name and klar and tabelle_view._probe(name, pfad):
         return tabelle_view.views()[name]
-    if (regel := frage and frage(pfad, text, regel)) is None:
+    if (regel := frage and frage(pfad, text, tabelle.guess(text))) is None:
         return None
     tabelle.remember(pfad, regel)
     tabelle_view._persist()
@@ -78,9 +78,9 @@ def methode(pfad: Path, frage=None) -> type | None:
 
 def ist_nmr(p: Path) -> bool:
     if p.is_file():
-        return core.is_nmr_jcamp(p) or sniffed(p) is NmrView
+        return core.is_nmr_jcamp(p) or core.sniff(p)
     # Ordner, in dem auch andere Messungen stecken, zeigt weiterhin die Fundliste
-    return (p / "acqus").is_file() or sniffed(p) is NmrView or bool(core.experiments(p)) and ordner.only_nmr(ordner.scan(p))
+    return (p / "acqus").is_file() or core.sniff(p) or bool(core.experiments(p)) and ordner.only_nmr(ordner.scan(p))
 
 
 @functools.cache
@@ -294,7 +294,10 @@ class Messung(QtWidgets.QWidget):
         methoden, art = self._gespeicherte(datei), None
         if nmr:
             methoden.add(NmrView)
-        elif pfad.is_dir():  # gemischter Ordner: was darin steckt, zeigt erst die Fundliste
+        elif pfad.is_dir():  # gemischter Ordner: Peakwerks Fundliste, dort lässt sich jede Methode wählen
+            fund = ordner.scan(pfad)
+            if not (fund.funde or fund.skipped):
+                raise KeineMessung(pfad.name)
             methoden = None
         elif not methoden:
             if (art := methode(pfad, frage)) is None:

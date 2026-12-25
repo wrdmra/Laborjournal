@@ -93,6 +93,24 @@ def test_notizen_gehen_ins_windows_programm(w, tmp_path, monkeypatch):  # noqa: 
         (tmp_path / name).write_text(inhalt, encoding="utf-8")
         oeffne(w, tmp_path / name)
         assert offen.pop() == name and w.seiten.currentIndex() == 1
+    (tmp_path / "Fotos").mkdir()
+    (tmp_path / "Fotos/liste.docx").write_bytes(b"x")
+    oeffne(w, tmp_path / "Fotos")
+    assert offen.pop() == "Fotos" and w.seiten.currentIndex() == 1
+
+
+def test_fotos_werden_nur_einmal_verkleinert(w, tmp_path, monkeypatch):  # noqa: F811
+    from laborjournal import bericht
+
+    bild = QtGui.QImage(400, 300, QtGui.QImage.Format.Format_RGB32)
+    bild.fill(0)
+    bild.save(str(tmp_path / "f.png"))
+    gelesen, lade = [], bericht.lade_bild
+    monkeypatch.setattr(bericht, "lade_bild", lambda p, *a: gelesen.append(p) or lade(p, *a))
+    w.neue_reaktion()
+    w.haenge_an([tmp_path / "f.png"])
+    w._zeige_dateien()
+    assert len(gelesen) == 1 and w.analytik.bilder.count() == 1
 
 
 def test_strukturdatei_als_bild(w, tmp_path):  # noqa: F811

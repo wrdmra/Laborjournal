@@ -2705,6 +2705,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         for text, endung in (("Word", "docx"), ("PDF", "pdf"), ("Markdown", "md")):
             m.addAction(t("Projektbericht als {format} …", format=text), lambda _=False, x=endung: self.exportiere(x, p))
         m.addAction(t("Experimentalteil als Word …"), lambda: self.exportiere("docx", p, experimentalteil=True))
+        m.addAction(t("Supporting Information (Spektren) als PDF …"), lambda: self.exportiere("pdf", p, spektren_si=True))
         m.exec(self.liste.viewport().mapToGlobal(punkt))
 
     # -------------------------------------------------------------- Stoffnummern
@@ -3358,23 +3359,30 @@ class Hauptfenster(QtWidgets.QMainWindow):
         einstellungen().setValue("export", str(ziel.parent))
         return ziel
 
-    def exportiere(self, endung: str, projekt: kern.Projekt | None = None, experimentalteil: bool = False) -> None:
-        """Bericht oder Experimentalteil der offenen Reaktion bzw. eines ganzen ``projekt``."""
+    def exportiere(self, endung: str, projekt: kern.Projekt | None = None, experimentalteil: bool = False,
+                   spektren_si: bool = False) -> None:
+        """Bericht oder Experimentalteil der offenen Reaktion bzw. eines ganzen ``projekt``; ``spektren_si``: nur die Spektren
+        des Projekts, nach Stoffnummern (Supporting Information)."""
         if not self.speichere():
             return
         j = self.journal
         reihe = bericht.reihenfolge(j, projekt, _natuerlich) if projekt else [("", self.e)]
         weg = []
-        if experimentalteil:
-            weg = [f"{e.id} {kern.anzeigename(e, '')} ({t(grund)})" for _, e in reihe if (grund := bericht.ausgelassen(e))]
+        ohne_bild = bericht.BILDER | EXTERN | {".pdf"}
+        zeile = lambda e, grund: f"{e.id} {kern.anzeigename(e, '')} ({grund})"  # noqa: E731 – für „Ausgelassen“
+        hat_spektren = lambda e: any(p.suffix.lower() not in ohne_bild for p in j.dateien(e))  # noqa: E731
+        if experimentalteil or spektren_si:
+            weg = [zeile(e, t(grund)) for _, e in reihe if (grund := bericht.ausgelassen(e))]
             reihe = [(u, e) for u, e in reihe if not bericht.ausgelassen(e)]
+        if spektren_si:
+            weg += [zeile(e, t("ohne Spektrum")) for _, e in reihe if not hat_spektren(e)]
+            reihe = bericht.nach_stoff(j, [e for _, e in reihe if hat_spektren(e)], _natuerlich)  # (Produkt, Reaktion)
         if not reihe:
             QtWidgets.QMessageBox.information(self, "Laborjournal", t("Es gibt keine Reaktion für den Bericht.")
                                               + (t("\n\nAusgelassen:\n{liste}", liste="\n".join(weg)) if weg else ""))
             return
-        mit_spektren = False
-        ohne_bild = bericht.BILDER | EXTERN | {".pdf"}
-        if not experimentalteil and any(p.suffix.lower() not in ohne_bild for _, e in reihe for p in j.dateien(e)):
+        mit_spektren = spektren_si
+        if not (experimentalteil or spektren_si) and any(hat_spektren(e) for _, e in reihe):
             frage = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, t("Bericht erstellen"), t("Bericht erstellen"),
                                           QtWidgets.QMessageBox.StandardButton.Cancel, self)
             weiter = frage.addButton(t("Weiter"), QtWidgets.QMessageBox.ButtonRole.AcceptRole)
@@ -3387,6 +3395,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         def dateiname() -> str:
             titel = f"{projekt.name}" if projekt else f"{self.e.id} {kern.anzeigename(self.e, '')}"
+            if spektren_si:
+                return t("{titel} Supporting Information", titel=titel)
             return t("{titel} Experimentalteil", titel=titel) if experimentalteil else titel
 
         if (ziel := self._zieldatei(self._in_berichtssprache(dateiname), endung)) is None:
@@ -3401,15 +3411,17 @@ class Hauptfenster(QtWidgets.QMainWindow):
         def erstelle() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 b = [("titel", projekt.name)] if projekt else []
-                vorher = ""
+                if spektren_si:
+                    b = [("titel", t("{titel} Supporting Information", titel=projekt.name))]
+                vorher, gezeigt = "", None
                 for i, (unter, e) in enumerate(reihe):
                     stand.setValue(i)
                     if stand.wasCanceled():
                         return
                     dateien, eigene = j.dateien(e), []
-                    if projekt and not experimentalteil and e is not reihe[0][1]:
+                    if projekt and not (experimentalteil or spektren_si) and e is not reihe[0][1]:
                         b.append(("seite",))
-                    if unter != vorher:
+                    if unter != vorher and not spektren_si:
                         b.append(("abschnitt", unter))
                         vorher = unter
                     if experimentalteil:
@@ -3420,15 +3432,26 @@ class Hauptfenster(QtWidgets.QMainWindow):
                             ordner = Path(tmp) / e.id
                             ordner.mkdir()
                             bilder = auswertung.spektrenbilder(dateien, e.analysen, ordner, eigene, ohne_bild)
-                        b += bericht.bloecke(e, dateien, eigene, bilder, nummern.von(j, e))
+                        if not spektren_si:
+                            b += bericht.bloecke(e, dateien, eigene, bilder, nummern.von(j, e))
+                        elif not bilder:
+                            weg.append(zeile(e, t("ohne Spektrum")))
+                        else:  # ``unter`` ist hier das Produkt: je Stoff eine Überschrift und eine neue Seite
+                            if unter != gezeigt:
+                                b += [("seite",)] * (gezeigt is not None) + bericht.stoffkopf(e, nummern.von(j, e))
+                                gezeigt = unter
+                            mehrere = sum(k == unter for k, _ in reihe) > 1
+                            b += [("bild", p, f"{titel} · {e.id}" if mehrere else titel, 2000) for p, titel in bilder]
                     hinweise.extend(f"{e.id}: {h}" for h in eigene)
                 stand.setValue(len(reihe))
+                if spektren_si and gezeigt is None:
+                    return True  # nichts abzubilden: keine leere Datei
                 if not stand.wasCanceled():
                     bericht.schreibe(b, ziel)
 
         QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self._in_berichtssprache(erstelle)
+            leer = self._in_berichtssprache(erstelle)
         except OSError as err:
             melde(self, t("Der Bericht wurde nicht gespeichert (ist die Datei noch geöffnet?):\n{err}", err=err))
             return
@@ -3440,6 +3463,9 @@ class Hauptfenster(QtWidgets.QMainWindow):
         if abgebrochen:
             return
         meldung = ([t("Ausgelassen:\n{liste}", liste="\n".join(weg))] if weg else []) + hinweise
+        if leer:
+            QtWidgets.QMessageBox.information(self, "Laborjournal", "\n\n".join([t("Kein Spektrum ließ sich abbilden."), *meldung]))
+            return
         if meldung:
             QtWidgets.QMessageBox.information(self, t("Bericht gespeichert"), "\n\n".join(meldung))
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))

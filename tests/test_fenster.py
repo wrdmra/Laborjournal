@@ -554,6 +554,29 @@ def test_periodensystem_lesbar(app, monkeypatch):
     assert len(gesehen) == 118 and len(set(gesehen.values())) == 118, len(set(gesehen.values()))
 
 
+def test_unmoegliche_zeichnung_geht_bei_ok_nicht_verloren(w, monkeypatch):
+    """Sonst schließt sich der Editor ohne Meldung und man zeichnet neu."""
+    meldungen, gezeichnet = [], []
+    monkeypatch.setattr(fenster, "melde", lambda parent, text: meldungen.append(text))
+
+    def zeichne(d):
+        ok = d.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+        m = d.editor.model
+        ok.click()  # leer
+        n = m.add_atom("N")
+        for _ in range(4):
+            m.add_bonded_atom(n)
+        ok.click()  # vierbindiger Stickstoff ohne Ladung
+        gezeichnet.append((d.result(), len(m.atoms)))
+        m.change_charge(n, 1)
+        ok.click()
+        return d.result()
+
+    monkeypatch.setattr("peakwerk.mol.editor.EditorDialog.exec", zeichne, raising=False)
+    assert fenster.zeichne(w, "").formula == "C4H12N+"
+    assert gezeichnet == [(0, 5)] and len(meldungen) == 2 and "Bindungen an N " in meldungen[1]
+
+
 def test_deutscher_stoffname_ueber_wikidata(w):
     abrufe = []
 

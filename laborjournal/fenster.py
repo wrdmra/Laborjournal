@@ -150,11 +150,27 @@ def zeichne(parent, smiles: str, suchen: bool = False) -> mol.Molecule | None:
     start = mol.parse_local(smiles, "smiles") if smiles and mol.kind(smiles) == "smiles" else None
     d = EditorDialog(parent, start)
     d.setMinimumWidth(900)  # schmaler wird aus „Aufräumen“, „Einpassen“, „Leeren“ ein „A…n“
+    knoepfe = d.findChild(QtWidgets.QDialogButtonBox)
+
+    def fertig() -> None:  # Peakwerk schlösse auch bei unmöglicher Struktur, die Zeichnung wäre ohne Meldung weg
+        if d.molecule() is not None:
+            d.accept()
+        elif not d.editor.model.atoms:
+            melde(d, t("Es ist noch nichts gezeichnet."))
+        elif falsch := d.editor.model.valence_errors():
+            melde(d, t("So kann es die Struktur nicht geben: Zu viele Bindungen an {atome} (in der Zeichnung rot).\n\n"
+                       "Bitte eine Bindung entfernen oder die fehlende Ladung setzen, z. B. N⁺ bei Ammonium. "
+                       "Strg+Z nimmt den letzten Schritt zurück.",
+                       atome=", ".join(sorted({d.editor.model.atoms[i].element for i in falsch}))))
+        else:
+            melde(d, t("Diese Struktur lässt sich nicht lesen. Strg+Z nimmt den letzten Schritt zurück."))
+
+    knoepfe.accepted.disconnect(d.accept)
+    knoepfe.accepted.connect(fertig)
     if suchen:  # derselbe Editor wie beim Anlegen eines Stoffs: sagen, wozu er hier offen ist
         d.setWindowTitle(t("Struktursuche"))
         d.layout().insertWidget(0, QtWidgets.QLabel(t("Zeichne ein Molekül oder nur einen Teil davon. „Suchen“ zeigt alle "
                                                       "Reaktionen im Journal, in denen es vorkommt."), wordWrap=True))
-        knoepfe = d.findChild(QtWidgets.QDialogButtonBox)
         knoepfe.button(knoepfe.StandardButton.Ok).setText(t("Suchen"))
     return d.molecule() if d.exec() else None
 

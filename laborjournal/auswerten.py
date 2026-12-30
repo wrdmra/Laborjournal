@@ -126,7 +126,7 @@ class Auswerten(QtWidgets.QWidget):
         self.weg = ui.button(t("Ergebnis entfernen"), self._entferne)
         self.pruef_knopf = ui.button(t("Passt zum Produkt?"), self._pruefe,
                                      t("Gespeicherte Auswertungen (NMR, IR, HRMS) mit der Struktur des Produkts vergleichen"))
-        self.befund = QtWidgets.QLabel(wordWrap=True)
+        self.befund = QtWidgets.QLabel(wordWrap=True, textFormat=QtCore.Qt.TextFormat.PlainText)
         self.befund.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.dateien: list[Path] = []
         lay.addLayout(ui.row(self.umsatz_knopf, self.pruef_knopf, self.weg, stretch_last=False))

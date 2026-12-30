@@ -64,7 +64,8 @@ class FilterDialog(QtWidgets.QDialog):
         self.treffer = QtWidgets.QLabel(wordWrap=True)
         lay.addWidget(self.treffer)
         if dazu:
-            lay.addWidget(QtWidgets.QLabel(t("Außerdem filtert schon: {dazu}", dazu=dazu), objectName="muted", wordWrap=True))
+            lay.addWidget(QtWidgets.QLabel(t("Außerdem filtert schon: {dazu}", dazu=dazu), objectName="muted", wordWrap=True,
+                                           textFormat=QtCore.Qt.TextFormat.PlainText))
         knoepfe = QtWidgets.QDialogButtonBox()
         self.anzeigen = knoepfe.addButton(t("Anzeigen"), knoepfe.ButtonRole.AcceptRole)
         knoepfe.addButton(t("Abbrechen"), knoepfe.ButtonRole.RejectRole)

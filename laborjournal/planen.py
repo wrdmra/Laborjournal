@@ -257,7 +257,8 @@ class Dialog(QtWidgets.QDialog):
         karte.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         lay = QtWidgets.QVBoxLayout(karte)
         name = sprache.label(st.e.rows[st.zeile])
-        lay.addWidget(QtWidgets.QLabel(t("Stufe {i} von {n}: {name}", i=i + 1, n=n, name=name) if n > 1 else name, objectName="paneTitle", wordWrap=True))
+        lay.addWidget(QtWidgets.QLabel(t("Stufe {i} von {n}: {name}", i=i + 1, n=n, name=name) if n > 1 else name, objectName="paneTitle", wordWrap=True,
+                                       textFormat=QtCore.Qt.TextFormat.PlainText))
         zeile = QtWidgets.QHBoxLayout()
         if not ziel:
             haken = QtWidgets.QCheckBox(t("Diese Stufe mitplanen (aus: Zwischenprodukt ist schon da)"), checked=st.mitplanen)

@@ -199,7 +199,7 @@ class Seite(QtWidgets.QWidget):
         self.lauf = 0  # nur das Ergebnis des letzten Einsammelns zählt
         self.zeilen: list[Zeile] = []
         self.stand = QtWidgets.QLabel(objectName="abschnitt", wordWrap=True)
-        self.ohne = QtWidgets.QLabel(objectName="muted", wordWrap=True)
+        self.ohne = QtWidgets.QLabel(objectName="muted", wordWrap=True, textFormat=QtCore.Qt.TextFormat.PlainText)
         self.nur = QtWidgets.QCheckBox(t("Nur unvollständige zeigen"))
         self.nur.toggled.connect(self._filtere)
         self.tabelle = QtWidgets.QTableWidget(0, len(KOEPFE))

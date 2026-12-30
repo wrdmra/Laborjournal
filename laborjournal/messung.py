@@ -194,8 +194,8 @@ class Messung(QtWidgets.QWidget):
         super().__init__()
         self.inhalt: QtWidgets.QWidget | None = None
         self.datei: Path | None = None  # gespeicherte Auswertung, nur bei Spektren
-        self.titel = QtWidgets.QLabel(objectName="paneTitle")
-        self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
+        self.titel = QtWidgets.QLabel(objectName="paneTitle", textFormat=QtCore.Qt.TextFormat.PlainText)
+        self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False, textFormat=QtCore.Qt.TextFormat.PlainText)
         self.bild = ui.button(t("Bild speichern …"), lambda: self.inhalt.export_image())
         self.rechts = ui.button(t("Seitenleiste"), lambda: self.inhalt.zeige_rechts(not self.inhalt.right_action.isChecked()),
                                 t("Rechte Leiste ein- oder ausblenden: Verarbeitung, Text für den Experimentalteil, Einstellungen"))

@@ -98,8 +98,13 @@ def vorschau(pfad: Path) -> QtGui.QImage:
     return _vorschau(pfad, pfad.stat().st_mtime_ns)
 
 
+def klartext(text: str) -> str:
+    """Für Meldungsfenster: „<i>“ in einem Namen bleibt lesbar, statt den Text schräg zu stellen."""
+    return QtGui.Qt.convertFromPlainText(text) if QtGui.Qt.mightBeRichText(text) else text
+
+
 def melde(parent, fehler) -> None:
-    QtWidgets.QMessageBox.warning(parent, "Laborjournal", str(fehler))
+    QtWidgets.QMessageBox.warning(parent, "Laborjournal", klartext(str(fehler)))
 
 
 def zeile(*teile) -> QtWidgets.QHBoxLayout:
@@ -231,7 +236,7 @@ class StoffDialog(QtWidgets.QDialog):
         form.addRow(t("Siedepunkt"), self.siedepunkt)
         if not (s.role == kern.PRODUKT and in_reaktion):
             form.addRow(t("Hersteller, Charge"), self.herkunft)
-        self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
+        self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False, textFormat=Qt.TextFormat.PlainText)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         box.accepted.connect(self._fertig)
@@ -344,7 +349,7 @@ class StoffDialog(QtWidgets.QDialog):
                                       (self.conc, "conc", t("Konzentration")), (self.nu, "nu", t("Koeffizient"))):
             try:
                 werte[attribut] = parse_number(feld.text())
-                if werte[attribut] == 0 and attribut != "nu" or attribut == "purity" and (werte[attribut] or 0) > 100:
+                if werte[attribut] == 0 or attribut == "purity" and (werte[attribut] or 0) > 100:
                     raise ValueError
             except ValueError:
                 self._melde(t("{titel}: „{wert}“ ist kein gültiger Wert.", titel=titel, wert=feld.text()))
@@ -394,7 +399,7 @@ class NeuDialog(QtWidgets.QDialog):
                                 "gesendet wird nur dieser Text."))
         self.eingabe.textChanged.connect(self._filtere)
         self.knopf = ui.button(t("Suchen"), self.suche, primary=True)
-        self.status = QtWidgets.QLabel(objectName="muted", wordWrap=True)
+        self.status = QtWidgets.QLabel(objectName="muted", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.liste = QtWidgets.QListWidget()
         self.liste.setIconSize(QtCore.QSize(96, 64))
         self.liste.setWordWrap(True)
@@ -428,7 +433,7 @@ class NeuDialog(QtWidgets.QDialog):
         for i in range(self.liste.count()):
             s = self.bekannte[i]
             self.liste.item(i).setHidden(text.strip().lower() not in
-                                           f"{s.name} {sprache.label(s)} {s.formula} {s.cas} {s.smiles} {s.cid} {self._weitere(s)} {t(self._weitere(s))}".lower())
+                                           f"{s.name} {sprache.label(s)} {s.formula} {s.cas} {s.smiles} {s.cid or ''} {self._weitere(s)} {t(self._weitere(s))}".lower())
 
     def _bekannt(self, item) -> None:
         self._fertig(replace(self.bekannte[item.data(Qt.ItemDataRole.UserRole)]))
@@ -462,12 +467,15 @@ class NeuDialog(QtWidgets.QDialog):
                 if text.lower() in (n.lower() for n in (s.name, sprache.label(s), *self._weitere(s).split(", "), *t(self._weitere(s)).split(", "))):
                     self._fertig(replace(s))
                     return
+        if smiles := kern.KUERZEL.get(text):
+            self._dialog(stoff_aus(replace(mol.parse_local(smiles, "smiles"), name=text)))
+            return
         try:
             art = mol.kind(text)
             if art not in mol.REMOTE:
                 self._dialog(stoff_aus(mol.parse_local(text, art)))
                 return
-            if art == "name":
+            if art == "name" and not re.fullmatch(r"(?![HK])[A-Z]{3,}", text):  # sonst eher Abkürzung als Formel, außer HCN, KOH
                 try:
                     ansatz.formula_mass(text)
                 except ValueError:
@@ -1129,8 +1137,8 @@ class Protokoll(QtWidgets.QWidget):
         self._fertig()
 
     def _entferne(self, s: Schritt) -> None:
-        if QtWidgets.QMessageBox.question(self, t("Schritt entfernen"), t("„{name}“ mit seinen Zeiten endgültig entfernen?",
-                                                                          name=schritt_anzeige(s.text))
+        if QtWidgets.QMessageBox.question(self, t("Schritt entfernen"), klartext(t("„{name}“ mit seinen Zeiten endgültig entfernen?",
+                                                                                   name=schritt_anzeige(s.text)))
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.schritte[:] = [x for x in self.schritte if x is not s]
             self._fertig()
@@ -1300,8 +1308,8 @@ class AufreinigungListe(QtWidgets.QWidget):
         self.karten[-1].findChild(Auswahl).setFocus()
 
     def _entferne(self, a: kern.Aufreinigung) -> None:
-        if QtWidgets.QMessageBox.question(self, t("Aufreinigung entfernen"), t("„{name}“ mit ihren Angaben endgültig entfernen?",
-                                                                              name=t(a.art) if a.art in kern.AUFREINIGUNGEN else a.art)
+        if QtWidgets.QMessageBox.question(self, t("Aufreinigung entfernen"), klartext(t("„{name}“ mit ihren Angaben endgültig entfernen?",
+                                                                                       name=t(a.art) if a.art in kern.AUFREINIGUNGEN else a.art))
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self.eintraege[:] = [x for x in self.eintraege if x is not a]
             self.geaendert.emit()
@@ -1338,7 +1346,7 @@ class AufreinigungListe(QtWidgets.QWidget):
         oben.addStretch()
         bemerkung = QtWidgets.QLineEdit(a.bemerkung)
         bemerkung.textChanged.connect(lambda text: self._eingabe(a, "bemerkung", text))
-        unten, rest = QtWidgets.QLabel(), QtWidgets.QLabel(objectName="muted", wordWrap=True)
+        unten, rest = QtWidgets.QLabel(), QtWidgets.QLabel(objectName="muted", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
 
         plan = ui.button(t("Säule …"), lambda: self._saeule(a), t("Größe der Säule vorschlagen lassen und Fraktionen eintragen"))
         stand = QtWidgets.QLabel(objectName="muted", wordWrap=True)
@@ -1477,7 +1485,7 @@ class Textbausteine(QtWidgets.QPushButton):
             self._speichere([replace(x, name=name) if x is b else x for x in liste or self._liste()])
 
     def _loesche(self, b: kern.Baustein, liste: list[kern.Baustein] | None = None) -> None:
-        if QtWidgets.QMessageBox.question(self, t("Textbaustein löschen"), t("Den Baustein „{name}“ löschen?", name=b.name)
+        if QtWidgets.QMessageBox.question(self, t("Textbaustein löschen"), klartext(t("Den Baustein „{name}“ löschen?", name=b.name))
                                           ) == QtWidgets.QMessageBox.StandardButton.Yes:
             self._speichere([x for x in liste or self._liste() if x is not b])
 
@@ -1840,7 +1848,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
         self.liste.itemCollapsed.connect(lambda item: self._klappe(item, False))
         self.liste.customContextMenuRequested.connect(self._baummenue)
         self.liste.verschoben.connect(self._verschiebe)
-        self.backup_status = QtWidgets.QLabel(objectName="muted", wordWrap=True)
+        self.backup_status = QtWidgets.QLabel(objectName="muted", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         links = QtWidgets.QWidget(objectName="sidebar")
         lay = QtWidgets.QVBoxLayout(links)
         lay.addWidget(QtWidgets.QLabel("Laborjournal", objectName="brand"))
@@ -1860,7 +1868,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
 
         # Mitte
         self.titel = QtWidgets.QLineEdit(objectName="titel", placeholderText=t("Name des Experiments"))
-        self.kopftitel = QtWidgets.QLabel(objectName="kopftitel")
+        self.kopftitel = QtWidgets.QLabel(objectName="kopftitel", textFormat=Qt.TextFormat.PlainText)
         self.status = Auswahl()
         for s in kern.STATUS:
             self.status.addItem(t(s), s)
@@ -1868,15 +1876,15 @@ class Hauptfenster(QtWidgets.QMainWindow):
         menue = QtWidgets.QToolButton(objectName="menuButton", text=t("Menü"))
         menue.setPopupMode(menue.ToolButtonPopupMode.InstantPopup)
         menue.setMenu(self._menue())
-        self.info = QtWidgets.QLabel(objectName="muted")
-        self.hinweis = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
+        self.info = QtWidgets.QLabel(objectName="muted", textFormat=Qt.TextFormat.PlainText)
+        self.hinweis = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False, textFormat=Qt.TextFormat.PlainText)
         self.schema = Schema()
         self.tabelle = Reaktionstabelle()
         self.temperatur = QtWidgets.QLineEdit(placeholderText=t("z. B. −78 °C → RT"))
         self.zeit = QtWidgets.QLineEdit(placeholderText=t("z. B. 2 h"))
         for feld in (self.temperatur, self.zeit):
             feld.setToolTip(t("Bleibt das Feld leer, gilt, was sich aus den Zeitschritten ergibt (grau)."))
-        self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True)
+        self.warnung = QtWidgets.QLabel(objectName="muted", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.konzentration = QtWidgets.QLabel()
         self.protokoll = Protokoll()
         self.dc = DCListe()
@@ -2747,8 +2755,8 @@ class Hauptfenster(QtWidgets.QMainWindow):
         return schemabild(e, groesse, nummern.von(self.journal, e))
 
     def loesche(self) -> None:
-        frage = QtWidgets.QMessageBox.question(self, t("Reaktion löschen"), t("„{name}“ mit allen Messdaten in den Ordner „Papierkorb“ des "
-                                               "Journals verschieben?", name=kern.anzeigename(self.e, self.e.id)))
+        frage = QtWidgets.QMessageBox.question(self, t("Reaktion löschen"), klartext(t("„{name}“ mit allen Messdaten in den Ordner „Papierkorb“ des "
+                                               "Journals verschieben?", name=kern.anzeigename(self.e, self.e.id))))
         if frage == QtWidgets.QMessageBox.StandardButton.Yes:
             if not self.speichere():
                 return
@@ -3296,7 +3304,7 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         self._gemeldet |= {(e.id, s.start) for e, s in neu}
         text = "\n".join(f"{s.text} ({kern.uhr(s.soll)}) – {kern.anzeigename(e)}, {e.id}" for e, s in neu)
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, t("Zeit abgelaufen"), text, parent=self)
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, t("Zeit abgelaufen"), klartext(text), parent=self)
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.setWindowModality(Qt.WindowModality.NonModal)
         box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
@@ -3480,10 +3488,10 @@ class Hauptfenster(QtWidgets.QMainWindow):
             return
         meldung = ([t("Ausgelassen:\n{liste}", liste="\n".join(weg))] if weg else []) + hinweise
         if leer:
-            QtWidgets.QMessageBox.information(self, "Laborjournal", "\n\n".join([t("Kein Spektrum ließ sich abbilden."), *meldung]))
+            QtWidgets.QMessageBox.information(self, "Laborjournal", klartext("\n\n".join([t("Kein Spektrum ließ sich abbilden."), *meldung])))
             return
         if meldung:
-            QtWidgets.QMessageBox.information(self, t("Bericht gespeichert"), "\n\n".join(meldung))
+            QtWidgets.QMessageBox.information(self, t("Bericht gespeichert"), klartext("\n\n".join(meldung)))
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(ziel)))
 
     def drucke_zettel(self) -> None:

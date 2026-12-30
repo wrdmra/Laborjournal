@@ -78,7 +78,8 @@ class Seite(QtWidgets.QWidget):
     def _karte(self, i: int, k: str, ansaetze: list[kern.Experiment]) -> Stufe:
         karte = Stufe()
         lay = QtWidgets.QVBoxLayout(karte)
-        titel = QtWidgets.QLabel(t("Stufe {i}: {name}", i=i + 1, name=self.netz.namen[k]), objectName="paneTitle", wordWrap=True)
+        titel = QtWidgets.QLabel(t("Stufe {i}: {name}", i=i + 1, name=self.netz.namen[k]), objectName="paneTitle", wordWrap=True,
+                                 textFormat=QtCore.Qt.TextFormat.PlainText)
         bild = QtWidgets.QLabel()
         angaben = QtWidgets.QLabel()
         wahl = self.auswahl()

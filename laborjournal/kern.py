@@ -113,6 +113,15 @@ VORAUSWAHL = [Stoff(role=LOESUNGSMITTEL, name=n, formula=f, smiles=s, cas=c, den
 WEITERE_NAMEN = {s or n: weitere for n, weitere, _, s, _, _ in _LOESUNGSMITTEL}  # nach SMILES, ohne Struktur nach Name
 
 
+# Abkürzungen, die sich auch als SMILES oder Summenformel lesen lassen („NBS“ wäre H2N–BH–SH).
+# shortcut: feste Liste; fehlt eine, die auch SMILES ist, zeigt der Dialog die falsche Struktur, dann hier ergänzen
+KUERZEL = {
+    "NBS": "O=C1CCC(=O)N1Br", "NCS": "O=C1CCC(=O)N1Cl", "NIS": "O=C1CCC(=O)N1I", "PCC": "c1cc[nH+]cc1.[O-][Cr](=O)(=O)Cl",
+    "BOC": "CC(C)(C)OC(=O)OC(=O)OC(C)(C)C", "CDI": "O=C(n1ccnc1)n1ccnc1", "DCC": "C(=NC1CCCCC1)=NC1CCCCC1",
+    "DIC": "CC(C)N=C=NC(C)C", "DBU": "C1CCC2=NCCCN2CC1", "BPO": "O=C(OOC(=O)c1ccccc1)c1ccccc1", "CSI": "O=C=NS(=O)(=O)Cl",
+    "BOP": "CN(C)[P+](On1nnc2ccccc21)(N(C)C)N(C)C.F[P-](F)(F)(F)(F)F", "COD": "C1=CCCC=CCC1", "HFIP": "OC(C(F)(F)F)C(F)(F)F"}
+
+
 def namensfrage(s: Stoff) -> str:
     """PubChem-Adresse, die den Namen zu einem Stoff ohne Namen liefert; leer, wenn es nichts Eindeutiges zu fragen gibt."""
     if s.name.strip():
@@ -359,16 +368,18 @@ def uhr(s: int) -> str:
 
 
 def lies_dauer(text: str) -> int:
-    """„30 min“, „1,5 h“, „1 h 30 min“, „1:30“ (h:min) → Sekunden; eine bloße Zahl sind Minuten, leer ist 0."""
+    """„30 min“, „1,5 Stunden“, „1 h 30 min“, „1h30“, „1:30“ (h:min) → Sekunden; eine bloße Zahl sind Minuten, leer ist 0."""
     dauer = text.strip().lower().replace(",", ".")
     if m := re.fullmatch(r"(\d+):(\d\d)", dauer):
         return int(m[1]) * 3600 + int(m[2]) * 60
+    dauer = re.sub(r"(h|std\.?|stunden?)\s*(\d\d?)$", r"\1 \2min", dauer)  # „1h30“
     if re.fullmatch(r"[\d.]+", dauer):
         dauer += "min"
     faktor = {"s": 1, "sek": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1, "min": 60, "mins": 60, "minute": 60,
               "minutes": 60, "h": 3600, "std": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600, "d": 86400,
-              "day": 86400, "days": 86400}
-    teil = rf"(\d+(?:\.\d+)?)\s*({'|'.join(sorted(faktor, key=len, reverse=True))})\b\.?\s*"
+              "day": 86400, "days": 86400, "sekunde": 1, "sekunden": 1, "minuten": 60, "stunde": 3600, "stunden": 3600,
+              "tag": 86400, "tage": 86400}
+    teil = rf"(\d+(?:\.\d+)?)\s*({'|'.join(sorted(faktor, key=len, reverse=True))})(?![^\W\d_])\.?\s*"
     if dauer and not re.fullmatch(f"(?:{teil})+", dauer):
         raise ValueError(t("Dauer nicht lesbar: „{eingabe}“ (Beispiele: 30 min, 1,5 h, 1 h 30 min)", eingabe=text))
     sekunden = sum(float(z) * faktor[e] for z, e in re.findall(teil, dauer))

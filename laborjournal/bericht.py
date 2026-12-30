@@ -508,9 +508,9 @@ def schreibe_markdown(b: list[tuple], ziel: Path) -> None:
 
     def frei(stamm: str) -> Path:
         n, name_ = 2, stamm
-        while name_ in benutzt:
+        while name_.lower() in benutzt:  # für Windows sind „Foto“ und „foto“ dieselbe Datei
             name_, n = f"{stamm}-{n}", n + 1
-        benutzt.add(name_)
+        benutzt.add(name_.lower())
         return ziel.with_name(f"{ziel.stem}-{name_}.png")
 
     for art, *args in b:

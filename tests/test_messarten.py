@@ -89,7 +89,7 @@ def test_unklare_tabelle_fragt_einmal_und_merkt_es_sich(w, tmp_path, monkeypatch
 def test_notizen_gehen_ins_windows_programm(w, tmp_path, monkeypatch):  # noqa: F811
     offen = []
     monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: offen.append(url.fileName()) or True)
-    for name, inhalt in (("notiz.txt", "Ansatz 3\nmorgen 2 g nachgeben\n"), ("geraet.raw", "RAW4.00")):
+    for name, inhalt in (("notiz.txt", "Ansatz 3\nmorgen 2 g nachgeben\n"), ("geraet.raw", "RAW4.00"), ("leer.csv", ""), ("leer.txt", ""), ("unbekannt.dat", "\0\1\2" * 99)):
         (tmp_path / name).write_text(inhalt, encoding="utf-8")
         oeffne(w, tmp_path / name)
         assert offen.pop() == name and w.seiten.currentIndex() == 1

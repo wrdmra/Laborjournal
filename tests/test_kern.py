@@ -159,12 +159,13 @@ def test_schema_bricht_lange_namen_um():
 
 
 @pytest.mark.parametrize("text, sekunden", [("", 0), ("30 min", 1800), ("45", 2700), ("1,5 h", 5400), ("1 h 30 min", 5400),
-                                            ("1:30", 5400), ("20 s", 20), ("2 d", 172800)])
+                                            ("1:30", 5400), ("20 s", 20), ("2 d", 172800), ("45 Minuten", 2700),
+                                            ("1,5 Stunden", 5400), ("1h30", 5400), ("1h30min", 5400), ("1 Stunde", 3600), ("2 Tage", 172800)])
 def test_dauer(text, sekunden):
     assert kern.lies_dauer(text) == sekunden
 
 
-@pytest.mark.parametrize("text", ["bald", "1 Jahr", "3 h oder so", "1.2.3"])
+@pytest.mark.parametrize("text", ["bald", "1 Jahr", "3 hmm", "3 h oder so", "1.2.3"])
 def test_dauer_unlesbar(text):
     with pytest.raises(ValueError):
         kern.lies_dauer(text)

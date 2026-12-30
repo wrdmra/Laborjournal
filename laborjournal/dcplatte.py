@@ -277,7 +277,8 @@ class PlattenDialog(QtWidgets.QDialog):
         self.hintergrund.currentIndexChanged.connect(self._waehle_foto)
         self.hilfe = QtWidgets.QLabel(objectName="muted", wordWrap=True)
         self.bahnzeile = QtWidgets.QHBoxLayout()
-        self.ergebnis = QtWidgets.QLabel(wordWrap=True, textInteractionFlags=Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.ergebnis = QtWidgets.QLabel(wordWrap=True, textInteractionFlags=Qt.TextInteractionFlag.TextSelectableByMouse,
+                                         textFormat=Qt.TextFormat.PlainText)
         self.ergebnis.setMinimumHeight(3 * self.fontMetrics().lineSpacing())  # sonst springt die Platte beim Klicken
         self.uebernehmen = ui.button(t("Werte der Platte übernehmen"), self._uebernimm, t("Ersetzt den Text im Feld Rf-Werte"))
         fertig = ui.button(t("Fertig"), self.accept, primary=True)

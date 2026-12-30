@@ -163,7 +163,7 @@ class NummernDialog(QtWidgets.QDialog):
                 tabelle.setCellWidget(r, 1, QtWidgets.QLabel(pixmap=strukturbild(s.smiles, 160, 80), alignment=Qt.AlignmentFlag.AlignCenter))
             tabelle.setRowHeight(r, max(86 if s.smiles else 36, 20 * len(vorkommen[k]) + 8))
         tabelle.cellClicked.connect(self._klick)
-        self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False)
+        self.fehler = QtWidgets.QLabel(objectName="notice", wordWrap=True, visible=False, textFormat=QtCore.Qt.TextFormat.PlainText)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(ui.muted(t("Die Nummern gelten für das ganze Projekt mit allen Unterprojekten und stehen in Schemata und "
                                  "Berichten. Frei eintragbar (3a, S1, rac-4); ein leeres Feld heißt: keine Nummer.")))
